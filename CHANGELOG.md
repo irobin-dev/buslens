@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-10
+## [1.0.0] - 2026-12-11
 
 Initial public release.
 
@@ -25,7 +25,8 @@ Initial public release.
 - A shared peek budget, incremental counting and windowed paging that keep BusLens below the emulator's throttling
   limits, so the app under test never stalls.
 - Light and dark themes, keyboard navigation and a short animated guide.
-- Refuses to connect to anything but the emulator (`UseDevelopmentEmulator=true`).
+- Refuses to connect to anything but the emulator (`UseDevelopmentEmulator=true`), and refuses tuning settings that
+  would stall search or counting, with a message naming the setting to fix.
 - `BusLens.Hosting` NuGet package: `AddBusLens(...)` for Aspire 17 AppHosts.
 - Container image `ghcr.io/irobin-dev/buslens` for `linux/amd64` and `linux/arm64`, for Docker Desktop and Podman.
 
