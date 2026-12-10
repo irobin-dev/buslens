@@ -41,6 +41,15 @@ public sealed class SubQueueTracker(int cap, TimeSpan rescanEvery, double rescan
     {
         var head = await peek(0, 1, ct);
         if (head is null) return false;
+
+        // Under load the emulator can answer a peek with nothing although messages exist. Forgetting a counted queue
+        // costs a full re-read, so an empty answer for a non-empty queue is confirmed once (a single message, always cheap).
+        if (head.Count == 0 && _known.Count > 0)
+        {
+            head = await peek(0, 1, ct);
+            if (head is null) return false;
+        }
+
         if (head.Count == 0)
         {
             _known.Clear();

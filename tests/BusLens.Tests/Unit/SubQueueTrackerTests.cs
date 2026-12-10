@@ -17,12 +17,16 @@ public sealed class SubQueueTrackerTests
         public int Allowance { get; set; } = int.MaxValue;
         public int Read { get; private set; }
 
+        /// <summary>The next N peeks come back empty although messages exist, as the emulator does under load.</summary>
+        public int SpuriousEmpty { get; set; }
+
         public void Add(int n) { for (var i = 0; i < n; i++) Seqs.Add(_next++); }
 
         public Task<IReadOnlyList<long>?> Peek(long from, int max, CancellationToken _)
         {
             // Like PeekBudget: single-message probes always run (into debt); bigger reads need allowance.
             if (Allowance <= 0 && max > 1) return Task.FromResult<IReadOnlyList<long>?>(null);
+            if (SpuriousEmpty > 0) { SpuriousEmpty--; return Task.FromResult<IReadOnlyList<long>?>(Array.Empty<long>()); }
             var take = max == 1 ? 1 : Math.Min(max, Allowance);
             var batch = Seqs.Where(s => s >= from).Take(take).ToList();
             Allowance -= batch.Count;
@@ -43,6 +47,23 @@ public sealed class SubQueueTrackerTests
     }
 
     private static readonly DateTimeOffset T0 = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task OneSpuriousEmptyPeek_DoesNotForgetTheQueue()
+    {
+        var q = new FakeQueue();
+        q.Add(300);
+        var t = new SubQueueTracker(cap: 5000, RescanEvery);
+        await Tick(t, q, T0);
+        q.ResetMeter();
+
+        q.SpuriousEmpty = 1;
+        await Tick(t, q, T0.AddSeconds(1));
+        await Tick(t, q, T0.AddSeconds(2));
+
+        Assert.Equal(new MessageCount(300, false), t.Count);
+        Assert.True(q.Read <= 10, $"read {q.Read} messages after one empty peek: it forgot the queue and re-read it");
+    }
 
     [Fact]
     public async Task FirstTick_CountsExactly()
