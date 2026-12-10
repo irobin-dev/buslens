@@ -10,7 +10,7 @@
     <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.1" />
     <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
-    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.10.0" />
+    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.1.0" />
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.1.0" />
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="5.1.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
