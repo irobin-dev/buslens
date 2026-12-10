@@ -1,0 +1,336 @@
+@using Azure.Messaging.ServiceBus
+@using BusLens.Formatting
+@using Microsoft.Extensions.Options
+@inject MessagePeeker Peeker
+@inject IOptions<ExplorerOptions> Options
+@inject ILogger<MessageList> Logger
+@implements IDisposable
+
+<section class="list" data-testid="message-list">
+    <header class="list-header">
+        <div class="list-title">
+            <span class="list-kind">@KindLabel</span>
+            <span class="list-path" title="@Entity.Ref.Path">@Entity.Ref.Path</span>
+        </div>
+        @if (Browsable)
+        {
+            <div class="list-bar">
+                <div class="tabs" role="tablist">
+                    <button role="tab" data-testid="tab-active" aria-selected="@(SubQueue == SubQueueKind.Active ? "true" : "false")"
+                            @onclick="() => OnSubQueueChange.InvokeAsync(SubQueueKind.Active)">
+                        Waiting <span class="tab-count">@(Counts?.Active.Display ?? "…")</span>
+                    </button>
+                    <button role="tab" data-testid="tab-dlq" aria-selected="@(SubQueue == SubQueueKind.DeadLetter ? "true" : "false")"
+                            @onclick="() => OnSubQueueChange.InvokeAsync(SubQueueKind.DeadLetter)">
+                        Dead-letter <span class="tab-count @(Counts?.DeadLetter.Value > 0 ? "dlq" : "")">@(Counts?.DeadLetter.Display ?? "…")</span>
+                    </button>
+                </div>
+                <div class="list-actions">@Toolbar</div>
+            </div>
+        }
+    </header>
+
+    <div class="list-body">
+        @if (Entity.Ref.Kind == EntityKind.Topic)
+        {
+            <div class="list-empty">Topics hold no messages. Pick a subscription.</div>
+        }
+        else if (Entity.RequiresSession)
+        {
+            <div class="list-empty">This entity uses sessions. Browsing sessions isn't supported.</div>
+        }
+        else if (error is not null)
+        {
+            <div class="list-empty error">@error</div>
+        }
+        else if (rows is null)
+        {
+            <div class="list-empty"><FluentSpinner Size="SpinnerSize.Small" /></div>
+        }
+        else
+        {
+            @if (FilterMessageId is not null)
+            {
+                <div class="filter-bar">
+                    @if (rows.Count == 0)
+                    {
+                        <span>Message @FilterMessageId isn't here (yet).</span>
+                    }
+                    else
+                    {
+                        <span>Showing @rows.Count message@(rows.Count == 1 ? "" : "s") with id <b class="mono">@FilterMessageId</b></span>
+                    }
+                    <button class="link-btn" @onclick="() => OnClearFilter.InvokeAsync()">Show all</button>
+                </div>
+            }
+            @if (rows.Count == 0 && FilterMessageId is null)
+            {
+                <div class="list-empty">
+                    @(SubQueue == SubQueueKind.Active
+                        ? "Nothing waiting. If a consumer is running it takes messages as they arrive; stop it in the Aspire dashboard to see them here."
+                        : "No dead-lettered messages.")
+                </div>
+            }
+            else if (rows.Count > 0)
+            {
+                <table class="grid">
+                    <thead>
+                        <tr>
+                            @if (Checked is not null)
+                            {
+                                <th class="c-check"><input type="checkbox" aria-label="Select all" data-testid="check-all"
+                                       checked="@(rows.Count > 0 && rows.All(r => Checked.Contains(r.M.SequenceNumber)))" @onchange="ToggleAll" /></th>
+                            }
+                            <th class="c-seq">#</th>
+                            <th class="c-time">Enqueued</th>
+                            <th class="c-type">Type</th>
+                            <th class="c-id">Message id</th>
+                            <th class="c-preview">@(SubQueue == SubQueueKind.DeadLetter ? "Reason · preview" : "Preview")</th>
+                            <th class="c-dc" title="Delivery count">Tries</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            var seq = r.M.SequenceNumber;
+                            <tr data-message-id="@r.M.MessageId" data-seq="@seq" class="@(seq == SelectedSequenceNumber ? "selected" : "")"
+                                tabindex="0" @onclick="() => OnSelect.InvokeAsync(r.M)"
+                                @onkeydown="e => OnRowKey(e, r.M)">
+                                @if (Checked is not null)
+                                {
+                                    <td class="c-check" @onclick:stopPropagation="true">
+                                        <input type="checkbox" aria-label="Select message @seq" checked="@Checked.Contains(seq)" @onchange="e => Toggle(seq, e)" />
+                                    </td>
+                                }
+                                <td class="c-seq">@seq</td>
+                                <td class="c-time" title="@r.M.EnqueuedTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff zzz")">@r.Time</td>
+                                <td class="c-type" title="@r.Type">@r.Type</td>
+                                <td class="c-id mono" title="@r.M.MessageId">@Short(r.M.MessageId)</td>
+                                <td class="c-preview">
+                                    @if (r.M.DeadLetterReason is { } reason)
+                                    {
+                                        <span class="reason" title="@r.M.DeadLetterErrorDescription">@reason</span>
+                                    }
+                                    @if (r.IsFault)
+                                    {
+                                        <span class="reason" title="MassTransit fault: see the details for the exception">fault</span>
+                                    }
+                                    <span class="preview mono">@r.Preview</span>
+                                </td>
+                                <td class="c-dc">@r.M.DeliveryCount</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (hasMore)
+                {
+                    <div class="load-more">
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Loading="@loadingMore" OnClick="LoadMoreAsync" data-testid="load-more">Load more</FluentButton>
+                    </div>
+                }
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EntityInfo Entity { get; set; } = null!;
+    [Parameter] public SubQueueKind SubQueue { get; set; }
+    [Parameter] public EntityCounts? Counts { get; set; }
+    [Parameter] public bool Live { get; set; }
+    [Parameter] public string? FilterMessageId { get; set; }
+    [Parameter] public long? SelectedSequenceNumber { get; set; }
+    [Parameter] public HashSet<long>? Checked { get; set; }
+    [Parameter] public EventCallback CheckedChanged { get; set; }
+    [Parameter] public EventCallback<SubQueueKind> OnSubQueueChange { get; set; }
+    [Parameter] public EventCallback<PeekedMessage> OnSelect { get; set; }
+    [Parameter] public EventCallback OnClearFilter { get; set; }
+    [Parameter] public RenderFragment? Toolbar { get; set; }
+
+    /// <summary>Messages currently shown, newest first (for actions in the toolbar).</summary>
+    public IReadOnlyList<PeekedMessage> Messages => rows?.Select(r => r.M).ToList() ?? [];
+
+    private sealed record Row(PeekedMessage M, string Time, string Type, string Preview, bool IsFault);
+
+    private List<Row>? rows;
+    private string? error;
+    private bool hasMore;
+    private bool loadingMore;
+    private int version;
+    private (EntityRef, SubQueueKind, string?)? loadedKey;
+    private MessageCount? loadedCount;
+
+    /// <summary>The count of the sub-queue on screen.</summary>
+    private MessageCount? Shown => SubQueue == SubQueueKind.Active ? Counts?.Active : Counts?.DeadLetter;
+    private bool pendingAutoSelect; // a deep link asked to open its message once it is found
+
+    private bool Browsable => Entity.Ref.Kind != EntityKind.Topic && !Entity.RequiresSession;
+
+    private string KindLabel => Entity.Ref.Kind switch
+    {
+        EntityKind.Queue when Entity.IsMassTransitErrorQueue =>
+            Entity.Ref.Name.EndsWith("_skipped", StringComparison.OrdinalIgnoreCase) ? "MassTransit skipped queue" : "MassTransit error queue",
+        EntityKind.Queue => "Queue",
+        EntityKind.Topic => "Topic",
+        _ => "Subscription",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Messages are read once the page is interactive, not also during the server's first render: one read per open.
+        if (!RendererInfo.IsInteractive) return;
+
+        var key = (Entity.Ref, SubQueue, FilterMessageId);
+        if (loadedKey != key)
+        {
+            loadedKey = key;
+            loadedCount = Shown;
+            loadCts.Cancel(); // the previous entity's unfinished read gives its budget back
+            loadCts = new CancellationTokenSource();
+            rows = null;
+            error = null;
+            pendingAutoSelect = FilterMessageId is not null;
+            await LoadAsync();
+        }
+        // Live: re-read when the count on screen changes. A count still being worked out ("1,250+") changes as the
+        // explorer counts, not as the queue changes: wait until it settles.
+        else if (Live && Shown is { Capped: false } now && now != loadedCount)
+        {
+            loadedCount = now;
+            if (loading > 0) reloadAfter = true; // never stack reads: one more when the current one finishes
+            else await LoadAsync();
+        }
+    }
+
+    /// <summary>Re-reads the first page (or the filtered set) now, e.g. after an action.</summary>
+    public Task ReloadAsync() => LoadAsync();
+
+    private int loading;
+    private bool reloadAfter;
+    private CancellationTokenSource loadCts = new();
+
+    /// <summary>
+    /// Reads run one after another for live updates: while a big queue's count settles it changes every second, and
+    /// starting a fresh read each time (dropping the unfinished one) used the whole peek budget and never showed a page.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        loading++;
+        try { await LoadCoreAsync(); }
+        finally { loading--; }
+        if (loading == 0 && reloadAfter)
+        {
+            reloadAfter = false;
+            await LoadAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadCoreAsync()
+    {
+        if (!Browsable) { rows = []; return; }
+
+        var mine = ++version;
+        var ct = loadCts.Token;
+        var options = Options.Value;
+        try
+        {
+            List<PeekedMessage> messages;
+            bool more;
+            if (FilterMessageId is { } id)
+            {
+                messages = [];
+                await foreach (var m in Peeker.PeekAllAsync(Entity.Ref, SubQueue, options.CountCap, ct))
+                    if (m.MessageId == id) messages.Add(m);
+                messages.Reverse();
+                more = false;
+            }
+            else
+            {
+                // Keep however many rows are already shown, so a live refresh doesn't collapse "Load more".
+                var size = Math.Max(options.PageSize, rows?.Count ?? 0);
+                messages = [.. await Peeker.PeekPageAsync(Entity.Ref, SubQueue, null, size, ct)];
+                more = messages.Count == size;
+            }
+
+            if (mine != version) return; // a newer load started; drop this result
+            rows = messages.Select(ToRow).ToList();
+            hasMore = more;
+            error = null;
+
+            if (pendingAutoSelect && FilterMessageId is not null && messages.Count == 1)
+            {
+                pendingAutoSelect = false;
+                await OnSelect.InvokeAsync(messages[0]);
+            }
+        }
+        catch (OperationCanceledException) { } // moved on to another entity
+        catch (Exception ex) when (IsBusFailure(ex))
+        {
+            if (mine == version) ShowFailure(ex);
+        }
+    }
+
+    private Task OnRowKey(KeyboardEventArgs e, PeekedMessage m) =>
+        e.Key == "Enter" ? OnSelect.InvokeAsync(m) : Task.CompletedTask;
+
+    private static bool IsBusFailure(Exception ex) =>
+        ex is ServiceBusException or InvalidOperationException or TimeoutException or UnauthorizedAccessException;
+
+    /// <summary>Shows a plain-language reason in the list; the exception itself goes to the log, never the page.</summary>
+    private void ShowFailure(Exception ex)
+    {
+        if (ex is ServiceBusException { Reason: ServiceBusFailureReason.MessagingEntityNotFound })
+        {
+            error = $"'{Entity.Ref.Path}' doesn't exist (yet).";
+            rows = [];
+            hasMore = false;
+            return;
+        }
+        Logger.LogWarning(ex, "Couldn't read messages from {Entity}", Entity.Ref.Path);
+        error = "Couldn't read messages from the emulator. It will retry on the next refresh.";
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        if (rows is not { Count: > 0 }) return;
+        loadingMore = true;
+        try
+        {
+            var size = Options.Value.PageSize;
+            var next = await Peeker.PeekPageAsync(Entity.Ref, SubQueue, rows[^1].M.SequenceNumber, size, loadCts.Token);
+            rows.AddRange(next.Select(ToRow));
+            hasMore = next.Count == size;
+        }
+        catch (OperationCanceledException) { } // moved on to another entity
+        catch (Exception ex) when (IsBusFailure(ex)) { ShowFailure(ex); }
+        finally { loadingMore = false; }
+    }
+
+    private static Row ToRow(PeekedMessage m)
+    {
+        var summary = MessageSummary.Of(m);
+        var local = m.EnqueuedTime.ToLocalTime();
+        var time = local.Date == DateTimeOffset.Now.Date ? local.ToString("HH:mm:ss") : local.ToString("MMM d HH:mm");
+        return new Row(m, time, summary.Type, summary.Preview, summary.IsFault);
+    }
+
+    private static string Short(string id) => id.Length > 8 ? id[..8] + "…" : id;
+
+    private async Task Toggle(long seq, ChangeEventArgs e)
+    {
+        if (e.Value is true) Checked!.Add(seq); else Checked!.Remove(seq);
+        await CheckedChanged.InvokeAsync();
+    }
+
+    private async Task ToggleAll(ChangeEventArgs e)
+    {
+        if (rows is null) return;
+        if (e.Value is true) foreach (var r in rows) Checked!.Add(r.M.SequenceNumber);
+        else Checked!.Clear();
+        await CheckedChanged.InvokeAsync();
+    }
+
+    /// <summary>Leaving the list (e.g. for search results) stops its unfinished read.</summary>
+    public void Dispose() => loadCts.Cancel();
+}

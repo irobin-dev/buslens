@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BusLens.Hosting/BusLens.Hosting.csproj" />
+    <Project Path="src/BusLens/BusLens.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/aspire/BusLens.Sample.AppHost.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BusLens.TestHost/BusLens.TestHost.csproj" />
+    <Project Path="tests/BusLens.Tests/BusLens.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A minimal Aspire 17 AppHost: the Service Bus emulator plus BusLens.
+    Versions are written out here (not taken from the repository's central package list) so you can copy this file as-is.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <AspireUseCliBundle>true</AspireUseCliBundle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageReference Include="Aspire.Hosting.Azure.ServiceBus" Version="17.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      In your own AppHost, use the NuGet package instead of this project reference:
+        dotnet add package BusLens.Hosting
+      which adds
+        <PackageReference Include="BusLens.Hosting" Version="1.0.0" />
+      (This sample references the source so it builds inside the BusLens repository.)
+    -->
+    <ProjectReference Include="..\..\src\BusLens.Hosting\BusLens.Hosting.csproj" IsAspireProjectResource="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only needed with the project reference above: Aspire 17.0.1 brings Microsoft.Bcl.Cryptography 10.0.15, which has a
+         known advisory. The BusLens.Hosting package already depends on 10.0.16, so drop this line when you use the package. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

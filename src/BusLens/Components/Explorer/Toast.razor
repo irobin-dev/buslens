@@ -1,0 +1,26 @@
+@* One toast at a time; the latest replaces the previous. Success fades after 6 s, problems stay until dismissed. *@
+@if (Current is { } t)
+{
+    <div class="toast @(t.Success ? "ok" : "warn")" role="status" aria-live="polite" data-testid="toast">
+        <span class="toast-icon" aria-hidden="true">@(t.Success ? "✓" : "!")</span>
+        <div class="toast-text">
+            <div class="toast-title">@t.Text</div>
+            @foreach (var d in t.Details.Take(6))
+            {
+                <div class="toast-detail">@d</div>
+            }
+            @if (t.Details.Count > 6)
+            {
+                <div class="toast-detail">…and @(t.Details.Count - 6) more</div>
+            }
+        </div>
+        <button class="toast-close" type="button" aria-label="Dismiss" @onclick="() => OnDismiss.InvokeAsync()">✕</button>
+    </div>
+}
+
+@code {
+    public sealed record ToastMessage(string Text, bool Success, IReadOnlyList<string> Details);
+
+    [Parameter] public ToastMessage? Current { get; set; }
+    [Parameter] public EventCallback OnDismiss { get; set; }
+}

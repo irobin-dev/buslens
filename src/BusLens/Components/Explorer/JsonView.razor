@@ -1,0 +1,33 @@
+@using BusLens.Formatting
+@inject IJSRuntime JS
+
+<div class="json" data-testid="json-view">
+    <button class="copy-btn" type="button" title="Copy to clipboard" @onclick="CopyAsync">@(copied ? "Copied" : "Copy")</button>
+    <pre>@foreach (var t in Tokens)
+{
+    switch (t.Kind)
+    {
+        case JsonTokenKind.PropertyName: <span class="json-property">@t.Text</span> break;
+        case JsonTokenKind.String: <span class="json-string">@t.Text</span> break;
+        case JsonTokenKind.Number: <span class="json-number">@t.Text</span> break;
+        case JsonTokenKind.Literal: <span class="json-literal">@t.Text</span> break;
+        case JsonTokenKind.Punctuation: <span class="json-punct">@t.Text</span> break;
+        default: @t.Text break;
+    }
+}</pre>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<JsonToken> Tokens { get; set; } = [];
+
+    private bool copied;
+
+    private async Task CopyAsync()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", string.Concat(Tokens.Select(t => t.Text)));
+        copied = true;
+        StateHasChanged();
+        await Task.Delay(1200);
+        copied = false;
+    }
+}

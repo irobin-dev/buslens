@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Aspire.Hosting</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- NuGet package -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>BusLens.Hosting</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>irobin-dev</Authors>
+    <Title>BusLens Aspire integration</Title>
+    <Description>Aspire integration for BusLens, a fast, local-only web UI for the Azure Service Bus emulator: browse queues, topics, subscriptions and dead-letter queues; peek, search, resend and purge. Works with any Service Bus client, and with MassTransit of any version. builder.AddBusLens("buslens", serviceBus) runs the ghcr.io/irobin-dev/buslens container next to RunAsEmulator().</Description>
+    <PackageTags>aspire;servicebus;emulator;masstransit;azure;integration</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/irobin-dev/buslens</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/irobin-dev/buslens</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReleaseNotes>https://github.com/irobin-dev/buslens/releases</PackageReleaseNotes>
+  </PropertyGroup>
+
+  <!-- Symbols and SourceLink (SourceLink is built into the .NET SDK; no extra package). -->
+  <PropertyGroup>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Azure.ServiceBus" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

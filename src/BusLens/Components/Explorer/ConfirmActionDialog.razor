@@ -1,0 +1,37 @@
+<Modal Title="@Request.Title" TestId="confirm-dialog" OnCancel="Cancel">
+    <ChildContent>
+        @foreach (var line in Request.Lines)
+        {
+            <p class="confirm-line">@line</p>
+        }
+        @foreach (var note in Request.Notes)
+        {
+            <p class="confirm-note">@note</p>
+        }
+    </ChildContent>
+    <Footer>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" Disabled="@running" data-testid="confirm-cancel">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="ConfirmAsync" Loading="@running" data-testid="confirm-ok"
+                      Class="@(Request.Danger ? "danger" : "")">@Request.ConfirmText</FluentButton>
+    </Footer>
+</Modal>
+
+@code {
+    /// <summary>What to confirm. Lines are the question; notes are extra warnings.</summary>
+    public sealed record ConfirmRequest(string Title, IReadOnlyList<string> Lines, IReadOnlyList<string> Notes, string ConfirmText, bool Danger, Func<Task> Run);
+
+    [Parameter, EditorRequired] public ConfirmRequest Request { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool running;
+
+    private Task Cancel() => running ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private async Task ConfirmAsync()
+    {
+        running = true;
+        try { await Request.Run(); }
+        finally { running = false; }
+        await OnClose.InvokeAsync();
+    }
+}

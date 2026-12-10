@@ -1,0 +1,180 @@
+@using System.Text.Json
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<Modal Title="@(Draft.IsClone ? "Clone message" : "Send message")" TestId="send-dialog" Class="wide" OnCancel="Cancel">
+    <ChildContent>
+        <div class="form">
+            <label class="field">
+                <span>Send to</span>
+                <select data-testid="send-target" @bind="Draft.Target" @bind:after="LoadRecentAsync">
+                    <optgroup label="Queues">
+                        @foreach (var q in Targets.Where(t => t.Kind == EntityKind.Queue))
+                        {
+                            <option value="@Value(q)">@q.Name</option>
+                        }
+                    </optgroup>
+                    <optgroup label="Topics">
+                        @foreach (var t in Targets.Where(t => t.Kind == EntityKind.Topic))
+                        {
+                            <option value="@Value(t)">@t.Name</option>
+                        }
+                    </optgroup>
+                </select>
+            </label>
+
+            @if (Draft.Note is { } note)
+            {
+                <p class="form-note">@note</p>
+            }
+
+            <div class="field">
+                <div class="field-head">
+                    <span>Body</span>
+                    @if (recent.Count > 0)
+                    {
+                        <select class="recent" aria-label="Recent sends" data-testid="send-recent" @onchange="PickRecent">
+                            <option value="">Recent…</option>
+                            @for (var i = 0; i < recent.Count; i++)
+                            {
+                                <option value="@i">@Preview(recent[i].Body)</option>
+                            }
+                        </select>
+                    }
+                </div>
+                <textarea class="code" rows="12" spellcheck="false" data-testid="send-body"
+                          @bind="Draft.Body" @bind:event="oninput"></textarea>
+                <span class="hint @(jsonState == false ? "bad" : "")" data-testid="json-hint">@JsonHint</span>
+            </div>
+
+            <div class="grid2">
+                <label class="field"><span>Content type</span><input data-testid="send-content-type" @bind="Draft.ContentType" @bind:event="oninput" /></label>
+                <label class="field"><span>Subject</span><input data-testid="send-subject" @bind="Draft.Subject" @bind:event="oninput" /></label>
+                <label class="field"><span>Message id <em>optional</em></span><input class="code" data-testid="send-message-id" @bind="Draft.MessageId" @bind:event="oninput" placeholder="generated" /></label>
+                <label class="field"><span>Correlation id <em>optional</em></span><input class="code" data-testid="send-correlation-id" @bind="Draft.CorrelationId" @bind:event="oninput" /></label>
+            </div>
+
+            <div class="field">
+                <div class="field-head">
+                    <span>Application properties</span>
+                    <button type="button" class="link-btn" data-testid="add-property" @onclick="() => Draft.Properties.Add(new())">+ Add property</button>
+                </div>
+                @for (var i = 0; i < Draft.Properties.Count; i++)
+                {
+                    var p = Draft.Properties[i];
+                    var index = i;
+                    <div class="prop-row">
+                        <input class="code" placeholder="key" aria-label="Property key" data-testid="property-key-@index" @bind="p.Key" @bind:event="oninput" />
+                        <input class="code" placeholder="value" aria-label="Property value" data-testid="property-value-@index" @bind="p.Value" @bind:event="oninput" />
+                        <button type="button" class="icon-btn" aria-label="Remove property" @onclick="() => Draft.Properties.RemoveAt(index)">✕</button>
+                    </div>
+                }
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" Disabled="@sending">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SendAsync" Loading="@sending" Disabled="@(string.IsNullOrEmpty(Draft.Target))"
+                      data-testid="send-ok">Send</FluentButton>
+    </Footer>
+</Modal>
+
+@code {
+    public sealed class PropertyRow { public string Key { get; set; } = ""; public string Value { get; set; } = ""; }
+
+    public sealed class SendDraft
+    {
+        public string Target { get; set; } = "";
+        public string Body { get; set; } = "";
+        public string ContentType { get; set; } = "application/json";
+        public string? Subject { get; set; }
+        public string? MessageId { get; set; }
+        public string? CorrelationId { get; set; }
+        public List<PropertyRow> Properties { get; } = [];
+        public bool IsClone { get; init; }
+        public string? Note { get; init; }
+    }
+
+    public sealed record RecentSend(string Body, string? ContentType, string? Subject);
+
+    [Parameter, EditorRequired] public SendDraft Draft { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<EntityRef> Targets { get; set; } = [];
+    [Parameter, EditorRequired] public Func<SendRequest, Task<bool>> OnSend { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool sending;
+    private List<RecentSend> recent = [];
+    private IJSObjectReference? module;
+
+    public static string Value(EntityRef e) => $"{(e.Kind == EntityKind.Topic ? "topic" : "queue")}:{e.Name}";
+
+    private bool? jsonState => Draft.Body.Length == 0 ? null : IsJson(Draft.Body);
+
+    private string JsonHint => jsonState switch
+    {
+        null => " ",
+        true => "Valid JSON",
+        false when (Draft.ContentType ?? "").Contains("json", StringComparison.OrdinalIgnoreCase)
+            => "Not valid JSON — it will be sent exactly as typed.",
+        false => "Plain text",
+    };
+
+    private static bool IsJson(string text)
+    {
+        try { using var _ = JsonDocument.Parse(text); return true; }
+        catch (JsonException) { return false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./recentSends.js");
+        await LoadRecentAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        if (module is null || string.IsNullOrEmpty(Draft.Target)) return;
+        recent = await module.InvokeAsync<List<RecentSend>>("load", Draft.Target);
+    }
+
+    private void PickRecent(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var i) || i < 0 || i >= recent.Count) return;
+        Draft.Body = recent[i].Body;
+        if (recent[i].ContentType is { } ct) Draft.ContentType = ct;
+        if (recent[i].Subject is { } s) Draft.Subject = s;
+    }
+
+    private static string Preview(string body) => body.Length > 60 ? body[..60].ReplaceLineEndings(" ") + "…" : body.ReplaceLineEndings(" ");
+
+    private Task Cancel() => sending ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private async Task SendAsync()
+    {
+        var parts = Draft.Target.Split(':', 2);
+        if (parts.Length != 2) return;
+        var request = new SendRequest(
+            parts[0] == "topic" ? EntityKind.Topic : EntityKind.Queue, parts[1], Draft.Body, Draft.ContentType,
+            Draft.Subject, Draft.MessageId, Draft.CorrelationId,
+            Draft.Properties.Where(p => !string.IsNullOrWhiteSpace(p.Key))
+                .GroupBy(p => p.Key.Trim()).ToDictionary(g => g.Key, g => g.Last().Value));
+
+        sending = true;
+        bool ok;
+        try { ok = await OnSend(request); }
+        finally { sending = false; }
+
+        if (!ok) return;
+        if (module is not null)
+            await module.InvokeVoidAsync("save", Draft.Target, new RecentSend(Draft.Body, Draft.ContentType, Draft.Subject));
+        await OnClose.InvokeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (module is not null) await module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

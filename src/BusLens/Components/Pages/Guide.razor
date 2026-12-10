@@ -1,0 +1,129 @@
+@page "/guide"
+@inject NavigationManager Nav
+
+<PageTitle>Guide · BusLens</PageTitle>
+
+@* A walkthrough of BusLens: one animated scene per idea. ←/→ move, Esc goes back to the explorer. *@
+<div class="guide" data-ready="@(rendered ? "true" : "false")" tabindex="0" @ref="root" @onkeydown="OnKey">
+    <header class="guide-bar">
+        <a class="guide-brand" href="">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>BusLens</span>
+            <span class="guide-chip">Guide</span>
+        </a>
+        <a class="guide-close" href="" title="Back to the explorer (Esc)" aria-label="Close the guide">✕</a>
+    </header>
+
+    <main class="guide-main">
+        <div class="guide-stage" @key="@($"stage-{step}")">
+            <GuideScene Step="step" />
+        </div>
+
+        <article class="guide-copy" @key="@($"copy-{step}")" aria-live="polite">
+            <div class="guide-kicker">@Current.Kicker</div>
+            <h1 class="guide-title" data-testid="guide-title">@Current.Title</h1>
+            <p class="guide-body">@Current.Body</p>
+            <ul class="guide-tips">
+                @foreach (var (tip, i) in Current.Tips.Select((t, i) => (t, i)))
+                {
+                    <li style="--i:@i"><span class="tip-mark" aria-hidden="true"></span>@tip</li>
+                }
+            </ul>
+        </article>
+    </main>
+
+    <footer class="guide-foot">
+        <nav class="guide-dots" aria-label="Steps">
+            @for (var i = 1; i <= Steps.Length; i++)
+            {
+                var n = i;
+                <button class="guide-dot @(n == step ? "on" : n < step ? "done" : "")" data-testid="guide-dot-@n"
+                        aria-label="Step @n: @Steps[n - 1].Title" aria-current="@(n == step ? "step" : null)"
+                        @onclick="() => GoTo(n)"></button>
+            }
+        </nav>
+        <span class="guide-progress" data-testid="guide-progress">Step @step of @Steps.Length</span>
+        <div class="guide-nav">
+            <button class="guide-btn" data-testid="guide-back" disabled="@(step == 1)" @onclick="() => GoTo(step - 1)">Back</button>
+            @if (step < Steps.Length)
+            {
+                <button class="guide-btn primary" data-testid="guide-next" @onclick="() => GoTo(step + 1)">Next <span aria-hidden="true">→</span></button>
+            }
+            else
+            {
+                <button class="guide-btn primary" data-testid="guide-finish" @onclick="Finish">Open BusLens <span aria-hidden="true">→</span></button>
+            }
+        </div>
+    </footer>
+</div>
+
+@code {
+    private sealed record GuideStep(string Kicker, string Title, string Body, string[] Tips);
+
+    private static readonly GuideStep[] Steps =
+    [
+        new("Welcome", "Your bus, at a glance",
+            "BusLens shows everything inside the local Service Bus emulator, live, for any app that uses it: plain Azure Service Bus code or MassTransit of any version. Three panes, left to right: where messages live, what's there, and what's inside one.",
+            ["Left: every queue, topic and subscription", "Middle: the messages in the one you picked", "Right: the full message, with its error if it failed"]),
+        new("The basics", "Queues and topics",
+            "A queue hands each message to one reader. A topic copies every message to all of its subscriptions, and each subscription works like its own queue.",
+            ["Queue: one message, one consumer", "Topic: every subscription gets a copy", "Subscriptions sit under their topic in the tree"]),
+        new("Counts", "Counts tell the story",
+            "Every row shows how many messages are waiting. A red number means messages were dead-lettered: something went wrong and they need you.",
+            ["Grey number: waiting to be processed", "Red number: dead-lettered, click it to open them", "Live refreshes every second; 5000+ means there are more"]),
+        new("Failures", "When a consumer fails",
+            "Plain Service Bus apps dead-letter a message they give up on. MassTransit (any version) retries it, then parks it in <queue>_error, or in the dead-letter queue if it is set up that way. Either way BusLens shows why.",
+            ["The worker tries, fails and retries", "Then the message moves to <queue>_error or the dead-letter queue", "MassTransit _error and _skipped queues wear a red tag"]),
+        new("Dead letters", "The dead-letter queue",
+            "Every queue and subscription has a dead-letter queue: the broker's own parking spot for messages it couldn't deliver. Open it with the Dead-letter tab.",
+            ["Delivered too many times", "Expired before anyone read it", "Rejected by the code that received it"]),
+        new("Details", "Reading a message",
+            "Click any row to see the message. If it failed, a red card says what went wrong, where and when; open the stack trace for the full story.",
+            ["Message: your data, formatted as JSON or XML", "Envelope: the MassTransit wrapper, when there is one", "Properties: ids, timings and headers"]),
+        new("Fixing", "Fix it: resend, delete, purge",
+            "Fixed the bug? Resend puts the message back where it came from: it sends a copy first, then removes the original. Every action asks before it runs.",
+            ["Resend: back to the original queue or topic", "Delete: remove the messages you picked", "Purge: empty the whole list; Send / Clone: craft a new one"]),
+        new("Finding", "Find anything, share anything",
+            "Search every queue and subscription at once by id, body text or property. Every view has its own link, so you can paste exactly what you see to a teammate.",
+            ["Type in the search box and press Enter", "Copy the address bar to share the view", "Keys: Enter opens, Esc clears, ← → fold topics"]),
+    ];
+
+    [SupplyParameterFromQuery(Name = "step")] public int? StepQuery { get; set; }
+
+    private int step = 1;
+    private bool rendered;
+    private ElementReference root;
+
+    private GuideStep Current => Steps[step - 1];
+
+    protected override void OnParametersSet() => step = Math.Clamp(StepQuery ?? 1, 1, Steps.Length);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        rendered = true;
+        StateHasChanged();
+        await root.FocusAsync(); // arrow keys work straight away
+    }
+
+    private void GoTo(int n)
+    {
+        n = Math.Clamp(n, 1, Steps.Length);
+        if (n == step) return;
+        step = n;
+        if (RendererInfo.IsInteractive)
+            Nav.NavigateTo(Nav.GetUriWithQueryParameter("step", n), replace: true);
+    }
+
+    private void Finish() => Nav.NavigateTo("");
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowRight": GoTo(step + 1); break;
+            case "ArrowLeft": GoTo(step - 1); break;
+            case "Escape": Finish(); break;
+        }
+    }
+}

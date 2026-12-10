@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore BusLens.slnx
+
+      - name: Build
+        run: dotnet build BusLens.slnx -c Release --no-restore
+
+      - name: Unit tests
+        run: >-
+          dotnet test --project tests/BusLens.Tests -c Release --no-build
+          --filter-class "BusLens.Tests.Unit.*"
+          --report-xunit-trx --results-directory "${{ github.workspace }}/TestResults/unit"
+
+      - name: Install Playwright Chromium
+        run: pwsh tests/BusLens.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Pull the Service Bus emulator image
+        run: docker pull mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+
+      - name: Integration and UI tests
+        run: >-
+          dotnet test --project tests/BusLens.Tests -c Release --no-build
+          --filter-not-class "BusLens.Tests.Unit.*"
+          --report-xunit-trx --results-directory "${{ github.workspace }}/TestResults/integration"
+
+      - name: Upload test results and logs
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results
+          path: |
+            TestResults/
+            tests/BusLens.Tests/bin/Release/net10.0/buslens.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  pack:
+    name: Pack NuGet
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Pack BusLens.Hosting
+        run: dotnet pack src/BusLens.Hosting -c Release -o artifacts/packages
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: packages
+          path: artifacts/packages/
+          retention-days: 14
+
+  container:
+    name: Container smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: buslens:ci
+      # Valid emulator connection strings that point at nothing: the app must start, stay healthy and say the
+      # emulator is unreachable.
+      NOWHERE_MESSAGING: Endpoint=sb://127.0.0.1:5672;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+      NOWHERE_MANAGEMENT: Endpoint=sb://127.0.0.1:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # One architecture: a multi-arch image only loads into Docker with the containerd image store. The release
+      # workflow builds and pushes both. ContainerImageTags (plural) replaces the csproj's "<version>;latest".
+      - name: Build the image
+        run: >-
+          dotnet publish src/BusLens -c Release -t:PublishContainer
+          -p:ContainerRuntimeIdentifier=linux-x64 -p:ContainerRepository=buslens -p:ContainerImageTags=ci
+
+      - name: Starts and reports healthy without an emulator
+        run: |
+          docker run -d --name buslens-smoke -p 127.0.0.1:5180:8080 \
+            -e "ConnectionStrings__messaging=$NOWHERE_MESSAGING" \
+            -e "ConnectionStrings__management=$NOWHERE_MANAGEMENT" \
+            "$IMAGE"
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5180/health; then echo; break; fi
+            sleep 1
+          done
+          test "$(curl -fsS http://127.0.0.1:5180/health)" = "Healthy"
+          page=$(curl -fsS http://127.0.0.1:5180/)
+          grep -q "<title>BusLens" <<< "$page"
+          echo "BusLens is up and healthy."
+
+      - name: Show container logs
+        if: always()
+        run: docker logs buslens-smoke || true
+
+      - name: Refuses to start without emulator connection strings
+        run: |
+          set +e
+          output=$(timeout 60 docker run --rm "$IMAGE" 2>&1)
+          status=$?
+          set -e
+          echo "$output" | tail -n 5
+          if [ "$status" -eq 124 ]; then echo "::error::The container did not exit within 60 s."; exit 1; fi
+          if [ "$status" -eq 0 ]; then echo "::error::The container started without connection strings."; exit 1; fi
+          grep -q "BusLens can't start" <<< "$output"
+          grep -q "ConnectionStrings__messaging is not set" <<< "$output"
+
+      - name: Clean up
+        if: always()
+        run: docker rm -f buslens-smoke || true

@@ -1,0 +1,33 @@
+@* Lightweight accessible modal: no JS dependency, focus moves into it, Escape and the backdrop cancel. *@
+<div class="modal-backdrop" @onclick="() => OnCancel.InvokeAsync()">
+    <div class="modal @Class" role="dialog" aria-modal="true" aria-label="@Title" data-testid="@TestId" tabindex="-1" @ref="dialog"
+         @onclick:stopPropagation="true" @onkeydown="OnKeyDown">
+        <header class="modal-header">
+            <h2>@Title</h2>
+            <button class="modal-close" type="button" aria-label="Close" @onclick="() => OnCancel.InvokeAsync()">✕</button>
+        </header>
+        <div class="modal-body">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <footer class="modal-footer">@Footer</footer>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private ElementReference dialog;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await dialog.FocusAsync();
+    }
+
+    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

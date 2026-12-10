@@ -1,0 +1,79 @@
+# BusLens + the Azure Service Bus emulator, for Docker Compose and Podman Compose.
+#
+#   docker compose up -d        (or: podman compose up -d)
+#   open http://localhost:5180
+#   docker compose down         (or: podman compose down)
+#
+# Follows Microsoft's emulator setup (https://github.com/Azure/azure-service-bus-emulator-installer):
+# the emulator stores its state in SQL Server, and Config.json (next to this file) defines the queues and topics.
+#
+# Every port is published on 127.0.0.1 only. BusLens has no authentication and can resend and purge messages:
+# never publish it on 0.0.0.0 or put it on a shared network.
+#
+# LICENSES: setting ACCEPT_EULA=Y below means YOU accept the Service Bus emulator license
+# (https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt)
+# and the SQL Server license (https://go.microsoft.com/fwlink/?LinkId=746388 for the Developer edition).
+# Read them first; the containers will not start without it.
+
+name: buslens-sample
+
+services:
+  emulator:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+    pull_policy: missing
+    volumes:
+      # ":Z" relabels the file for SELinux hosts (Fedora/RHEL Podman); Docker and Podman elsewhere ignore it.
+      - ./Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro,Z
+    ports:
+      - "127.0.0.1:5672:5672"   # AMQP, for your own apps on this machine
+      - "127.0.0.1:5300:5300"   # management / health
+    environment:
+      SQL_SERVER: sqledge
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-BusLens-Local-Only-1}" # local-only SQL instance, never published
+      ACCEPT_EULA: "Y"   # you accept the Service Bus emulator EULA (see the top of this file)
+      SQL_WAIT_INTERVAL: "15"
+      EMULATOR_HTTP_PORT: "5300"
+    depends_on:
+      - sqledge
+    networks:
+      sb-emulator:
+        aliases:
+          - sb-emulator
+
+  sqledge:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    pull_policy: missing
+    # SQL Server images are linux/amd64 only; on Apple silicon Docker Desktop/Podman run it under emulation.
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"   # you accept the SQL Server EULA (see the top of this file)
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-BusLens-Local-Only-1}"
+    networks:
+      sb-emulator:
+        aliases:
+          - sqledge
+
+  buslens:
+    image: ghcr.io/irobin-dev/buslens:${BUSLENS_TAG:-1.0.0}
+    pull_policy: missing
+    ports:
+      - "127.0.0.1:${BUSLENS_PORT:-5180}:8080"   # loopback only: BusLens has no authentication
+    environment:
+      # Container-to-container: the emulator's service name and container ports (5672 AMQP, 5300 management).
+      ConnectionStrings__messaging: "Endpoint=sb://emulator:5672;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
+      ConnectionStrings__management: "Endpoint=sb://emulator:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
+    healthcheck:
+      # The image has no curl/wget; BusLens probes its own /health.
+      test: ["CMD", "dotnet", "/app/BusLens.dll", "health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      - emulator
+    restart: unless-stopped
+    networks:
+      - sb-emulator
+
+networks:
+  sb-emulator:

@@ -1,0 +1,23 @@
+@* Shown when the emulator can't be reached. Retry refreshes now instead of waiting for the next tick. *@
+@if (Snapshot.State == BusState.Disconnected)
+{
+    <div class="banner" data-testid="connection-banner">
+        <FluentMessageBar Intent="MessageBarIntent.Error" Title="Emulator unreachable" AllowDismiss="false">
+            @Snapshot.Error
+            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" Loading="@retrying" OnClick="RetryAsync" Style="margin-inline-start:12px">Retry</FluentButton>
+        </FluentMessageBar>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public BusSnapshot Snapshot { get; set; } = BusSnapshot.Initial;
+    [Parameter, EditorRequired] public Func<Task> OnRetry { get; set; } = () => Task.CompletedTask;
+
+    private bool retrying;
+
+    private async Task RetryAsync()
+    {
+        retrying = true;
+        try { await OnRetry(); } finally { retrying = false; }
+    }
+}

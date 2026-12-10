@@ -1,0 +1,82 @@
+/* Guide shell: a full-height page with the animated stage on the left and the words on the right. */
+
+.guide {
+    height: 100vh; display: flex; flex-direction: column; outline: none; overflow: hidden;
+    background:
+        radial-gradient(1200px 600px at 15% -10%, color-mix(in srgb, var(--colorBrandBackground) 16%, transparent), transparent 70%),
+        radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, var(--colorPaletteBerryBackground2, #c239b3) 10%, transparent), transparent 70%),
+        var(--colorNeutralBackground2);
+}
+
+.guide-bar { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 20px; flex: none; }
+.guide-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--colorNeutralForeground1); text-decoration: none; font-weight: 600; }
+.guide-chip {
+    font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
+    color: var(--colorBrandForeground1); background: color-mix(in srgb, var(--colorBrandBackground) 14%, transparent);
+}
+.guide-close {
+    width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; text-decoration: none;
+    color: var(--colorNeutralForeground3);
+}
+.guide-close:hover { background: var(--colorSubtleBackgroundHover); color: var(--colorNeutralForeground1); }
+
+.guide-main {
+    flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+    gap: 48px; align-items: center; padding: 8px 56px;
+}
+.guide-stage { display: grid; place-items: center; animation: stage-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+
+.guide-copy { max-width: 460px; }
+.guide-copy > * { animation: copy-in .55s cubic-bezier(.2, .8, .2, 1) both; }
+.guide-copy > :nth-child(2) { animation-delay: .06s; }
+.guide-copy > :nth-child(3) { animation-delay: .12s; }
+.guide-copy > :nth-child(4) { animation-delay: .18s; }
+
+.guide-kicker { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--colorBrandForeground1); }
+.guide-title { margin: 10px 0 14px; font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; }
+.guide-body { margin: 0 0 22px; font-size: 17px; line-height: 1.6; color: var(--colorNeutralForeground2); }
+.guide-tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.guide-tips li {
+    display: flex; align-items: center; gap: 12px; font-size: 15px; padding: 10px 14px; border-radius: 10px;
+    background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
+    border: 1px solid var(--colorNeutralStroke2);
+    animation: tip-in .45s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.3s + var(--i) * .09s);
+}
+.tip-mark { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--colorBrandBackground);
+            box-shadow: 0 0 0 4px color-mix(in srgb, var(--colorBrandBackground) 18%, transparent); }
+
+.guide-foot { display: flex; align-items: center; gap: 18px; padding: 16px 56px 24px; flex: none; }
+.guide-dots { display: flex; gap: 8px; }
+.guide-dot {
+    width: 10px; height: 10px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--colorNeutralStroke1); transition: width .35s cubic-bezier(.2, .8, .2, 1), background .2s;
+}
+.guide-dot.done { background: color-mix(in srgb, var(--colorBrandBackground) 55%, var(--colorNeutralStroke1)); }
+.guide-dot.on { width: 34px; background: var(--colorBrandBackground); }
+.guide-dot:focus-visible { outline: 2px solid var(--colorBrandStroke1); outline-offset: 2px; }
+.guide-progress { font-size: 13px; color: var(--colorNeutralForeground3); font-variant-numeric: tabular-nums; }
+.guide-nav { margin-left: auto; display: flex; gap: 10px; }
+.guide-btn {
+    height: 38px; padding: 0 18px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--colorNeutralStroke1); background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1);
+}
+.guide-btn:disabled { opacity: .4; cursor: default; }
+.guide-btn.primary {
+    border-color: transparent; color: var(--colorNeutralForegroundOnBrand); background: var(--colorBrandBackground);
+    box-shadow: 0 6px 20px -6px color-mix(in srgb, var(--colorBrandBackground) 70%, transparent);
+}
+.guide-btn.primary:hover { background: var(--colorBrandBackgroundHover); }
+.guide-btn:focus-visible { outline: 2px solid var(--colorBrandStroke1); outline-offset: 2px; }
+
+@keyframes stage-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+@keyframes copy-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes tip-in { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 1100px) {
+    .guide-main { grid-template-columns: 1fr; gap: 20px; padding: 8px 24px; overflow: auto; }
+    .guide-foot { padding: 12px 24px 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}

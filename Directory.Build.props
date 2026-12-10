@@ -1,0 +1,40 @@
+<Project>
+
+  <!-- Language and analysis: the same for every project in the repository. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NuGet audit advisories stay warnings, so a newly published advisory doesn't break every build; fix them by
+         pinning a patched version in Directory.Packages.props. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <!-- Package metadata (used by BusLens.Hosting; harmless elsewhere). -->
+  <PropertyGroup>
+    <Authors>irobin-dev</Authors>
+    <Company>irobin-dev</Company>
+    <Copyright>Copyright (c) 2026 irobin-dev</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/irobin-dev/buslens</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/irobin-dev/buslens</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>azure;servicebus;service-bus;emulator;aspire;masstransit;blazor;developer-tools</PackageTags>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+
+  <!-- Source Link (built into the .NET SDK) and symbol packages. -->
+  <PropertyGroup>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+</Project>

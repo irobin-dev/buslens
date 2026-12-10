@@ -1,0 +1,463 @@
+@page "/"
+@implements IDisposable
+@inject BusMonitor Monitor
+@inject BusConnection Bus
+@inject IThemeService Theme
+@inject NavigationManager Nav
+@inject MessageActions Actions
+@inject ILogger<Explorer> Logger
+
+<PageTitle>@(selected is null ? "BusLens" : $"{selected.Ref.Name} · BusLens")</PageTitle>
+
+<div class="app" data-ready="@(rendered ? "true" : "false")">
+    <header class="appbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">BusLens</span>
+            <span class="host" data-testid="emulator-host" title="Service Bus emulator (local only)">
+                <span class="dot @StateClass" aria-hidden="true"></span>@Bus.ManagementEndpoint
+            </span>
+        </div>
+        <div class="appbar-actions">
+            <label class="live" data-testid="live-switch" title="Refresh counts and messages every second">
+                <input type="checkbox" role="switch" checked="@(!Monitor.Paused)" @onchange="ToggleLive" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span>@(Monitor.Paused ? "Paused" : "Live")</span>
+            </label>
+            <FluentButton Appearance="ButtonAppearance.Subtle" Title="Refresh now" OnClick="RefreshAsync" Loading="@refreshing"
+                          IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" data-testid="refresh" />
+            <a class="guide-link" href="guide" data-testid="guide-link" title="How BusLens works" aria-label="Open the guide">?</a>
+            <FluentButton Appearance="ButtonAppearance.Subtle" Title="Switch light / dark" OnClick="SwitchThemeAsync"
+                          IconStart="@(new Icons.Regular.Size20.DarkTheme())" data-testid="theme" />
+        </div>
+    </header>
+
+    <ConnectionBanner Snapshot="snapshot" OnRetry="RefreshAsync" />
+
+    <FluentMultiSplitter Orientation="Orientation.Horizontal" Class="panes" BarSize="4">
+        <FluentMultiSplitterPane Size="22%" Min="220px">
+            <EntityTree Snapshot="snapshot" Selected="selected?.Ref" SelectedSubQueue="selectedSub" OnSelect="SelectEntity"
+                        SearchText="@searchQuery" OnSearch="StartSearch" />
+        </FluentMultiSplitterPane>
+        <FluentMultiSplitterPane Size="42%" Min="360px">
+            @if (searchQuery is not null)
+            {
+                <SearchResults Query="@searchQuery" OnOpen="OpenHit" OnClose="() => StartSearch(null)" />
+            }
+            else if (selected is not null)
+            {
+                <MessageList @ref="list" Entity="selected" SubQueue="selectedSub" Counts="@snapshot.Counts.GetValueOrDefault(selected.Ref.Path)"
+                             Live="@(!Monitor.Paused)" FilterMessageId="@filterMessageId" SelectedSequenceNumber="@selectedMessage?.SequenceNumber"
+                             Checked="@(CanAct ? checkedSeqs : null)" CheckedChanged="StateHasChanged"
+                             OnSubQueueChange="SelectSubQueue" OnSelect="SelectMessage" OnClearFilter="ClearFilter">
+                    <Toolbar>
+                        @if (CanAct && checkedSeqs.Count > 0)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small" data-testid="action-resend"
+                                          OnClick="() => ConfirmResend(checkedSeqs.ToList())">Resend @checkedSeqs.Count</FluentButton>
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" data-testid="action-delete"
+                                          OnClick="() => ConfirmDelete(checkedSeqs.ToList())">Delete @checkedSeqs.Count</FluentButton>
+                        }
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" data-testid="action-purge"
+                                      Disabled="@(CurrentCount == 0)" OnClick="ConfirmPurge">Purge…</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" data-testid="action-send"
+                                      OnClick="() => OpenSend(null)">Send…</FluentButton>
+                    </Toolbar>
+                </MessageList>
+            }
+            else if (missing is not null)
+            {
+                <section class="pane-empty" data-testid="message-list"><p class="empty-title">'@missing' doesn't exist (yet).</p>
+                    <p class="empty-hint">It appears here as soon as it is created.</p></section>
+            }
+            else
+            {
+                <section class="pane-empty">
+                    <p class="empty-title">Pick a queue or subscription</p>
+                    <p class="empty-hint">Counts update every second. Red badges are dead-letter queues — click one to open it.</p>
+                </section>
+            }
+        </FluentMultiSplitterPane>
+        <FluentMultiSplitterPane Min="340px">
+            @if (selectedMessage is not null)
+            {
+                <MessageDetail Message="selectedMessage">
+                    <Actions>
+                        <div class="detail-actions">
+                            @if (CanAct)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small" data-testid="detail-resend"
+                                              OnClick="() => ConfirmResend([selectedMessage.SequenceNumber])">Resend</FluentButton>
+                            }
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" data-testid="detail-clone"
+                                          OnClick="() => OpenSend(selectedMessage)">Clone…</FluentButton>
+                            @if (CanAct)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" data-testid="detail-delete"
+                                              OnClick="() => ConfirmDelete([selectedMessage.SequenceNumber])">Delete</FluentButton>
+                            }
+                        </div>
+                    </Actions>
+                </MessageDetail>
+            }
+            else
+            {
+                <section class="pane-empty"><p class="empty-hint">Select a message to see its body, properties and fault details.</p>
+                    <a class="tour-hint" href="guide" data-testid="tour-hint">New here? Take the 1-minute tour <span aria-hidden="true">→</span></a></section>
+            }
+        </FluentMultiSplitterPane>
+    </FluentMultiSplitter>
+
+    @if (confirm is not null)
+    {
+        <ConfirmActionDialog Request="confirm" OnClose="() => confirm = null" />
+    }
+    @if (sendDraft is not null)
+    {
+        <SendMessageDialog Draft="sendDraft" Targets="SendTargets" OnSend="SendAsync" OnClose="() => sendDraft = null" />
+    }
+    <Toast Current="toast" OnDismiss="() => toast = null" />
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "entity")] public string? QueryEntity { get; set; }
+    [SupplyParameterFromQuery(Name = "topic")] public string? QueryTopic { get; set; }
+    [SupplyParameterFromQuery(Name = "sub")] public string? QuerySub { get; set; }
+    [SupplyParameterFromQuery(Name = "msg")] public string? QueryMessage { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? QuerySearch { get; set; }
+
+    private readonly HashSet<long> checkedSeqs = [];
+    private ConfirmActionDialog.ConfirmRequest? confirm;
+    private SendMessageDialog.SendDraft? sendDraft;
+    private Toast.ToastMessage? toast;
+    private CancellationTokenSource? toastTimer;
+    private string? searchQuery;
+    private string? appliedSearch;
+
+    private BusSnapshot snapshot = BusSnapshot.Initial;
+    private EntityInfo? selected;
+    private SubQueueKind selectedSub;
+    private PeekedMessage? selectedMessage;
+    private string? filterMessageId;
+    private string? missing;
+    private string? refreshedFor;
+    private MessageList? list;
+    private bool refreshing;
+    private bool rendered;
+
+    private string StateClass => snapshot.State switch
+    {
+        BusState.Connected => "ok",
+        BusState.Disconnected => "bad",
+        _ => "wait",
+    };
+
+    protected override void OnInitialized()
+    {
+        snapshot = Monitor.Current;
+        Monitor.Changed += OnChanged;
+    }
+
+    protected override void OnParametersSet() => ApplyQuery();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !rendered)
+        {
+            rendered = true;
+            StateHasChanged();
+        }
+    }
+
+    private void OnChanged(BusSnapshot s) => _ = InvokeAsync(() =>
+    {
+        snapshot = s;
+        if (selected is null && QueryEntity is not null) ApplyQuery(); // deep link arrived before the entity list
+        else if (selected is not null && s.Entities.FirstOrDefault(e => e.Ref == selected.Ref) is { } fresh) selected = fresh;
+        StateHasChanged();
+    });
+
+    /// <summary>The URL is the source of truth on load: ?entity=&topic=&sub=dlq&msg=.</summary>
+    private void ApplyQuery()
+    {
+        if (QuerySearch != appliedSearch)
+        {
+            appliedSearch = QuerySearch;
+            if (QuerySearch is { Length: >= MessageSearch.MinLength }) searchQuery = QuerySearch;
+        }
+        if (QueryEntity is null) return;
+        var sub = string.Equals(QuerySub, "dlq", StringComparison.OrdinalIgnoreCase) ? SubQueueKind.DeadLetter : SubQueueKind.Active;
+        var match = Find(QueryEntity, QueryTopic);
+        if (match is null)
+        {
+            missing = snapshot.Entities.Count > 0 ? (QueryTopic is null ? QueryEntity : $"{QueryTopic}/Subscriptions/{QueryEntity}") : null;
+            // Maybe it was created a moment ago: re-read the entity list now rather than at the next background pass.
+            if (missing is not null && refreshedFor != missing && RendererInfo.IsInteractive)
+            {
+                refreshedFor = missing;
+                _ = Monitor.RefreshNowAsync();
+            }
+            return;
+        }
+
+        missing = null;
+        if (selected?.Ref == match.Ref && selectedSub == sub) return; // our own navigation echoing back
+        selected = match;
+        selectedSub = sub;
+        selectedMessage = null;
+        checkedSeqs.Clear();
+        filterMessageId = QueryMessage;
+    }
+
+    private EntityInfo? Find(string name, string? topic) => topic is null
+        ? snapshot.Entities.FirstOrDefault(e => e.Ref.Kind == EntityKind.Queue && e.Ref.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+          ?? snapshot.Entities.FirstOrDefault(e => e.Ref.Kind == EntityKind.Topic && e.Ref.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        : snapshot.Entities.FirstOrDefault(e => e.Ref.Kind == EntityKind.Subscription
+            && e.Ref.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && e.Ref.TopicName!.Equals(topic, StringComparison.OrdinalIgnoreCase));
+
+    private void SelectEntity((EntityInfo Entity, SubQueueKind SubQueue) pick)
+    {
+        (selected, selectedSub) = pick;
+        selectedMessage = null;
+        checkedSeqs.Clear();
+        searchQuery = null;
+        filterMessageId = null;
+        missing = null;
+        UpdateUrl();
+    }
+
+    private void SelectSubQueue(SubQueueKind sub)
+    {
+        if (sub == selectedSub) return;
+        selectedSub = sub;
+        selectedMessage = null;
+        checkedSeqs.Clear();
+        filterMessageId = null;
+        UpdateUrl();
+    }
+
+    private void SelectMessage(PeekedMessage message)
+    {
+        selectedMessage = message;
+        UpdateUrl();
+    }
+
+    private void ClearFilter()
+    {
+        filterMessageId = null;
+        UpdateUrl();
+    }
+
+    private void UpdateUrl()
+    {
+        var url = Nav.GetUriWithQueryParameters(Nav.BaseUri, new Dictionary<string, object?>
+        {
+            ["entity"] = selected?.Ref.Name,
+            ["topic"] = selected?.Ref.TopicName,
+            ["sub"] = selected is not null && selectedSub == SubQueueKind.DeadLetter ? "dlq" : null,
+            ["msg"] = selectedMessage?.MessageId ?? filterMessageId,
+            ["q"] = searchQuery,
+        });
+        appliedSearch = searchQuery;
+        // During prerendering NavigateTo becomes an HTTP redirect (and can loop); the URL is already right then.
+        if (!RendererInfo.IsInteractive || url == Nav.Uri) return;
+        Nav.NavigateTo(url, forceLoad: false, replace: true);
+    }
+
+    // ---------- Search ----------
+
+    private void StartSearch(string? query)
+    {
+        searchQuery = query;
+        if (query is not null) selectedMessage = null; // the detail pane would show a message that isn't in the results
+        UpdateUrl();
+    }
+
+    private void OpenHit(SearchHit hit)
+    {
+        var entity = snapshot.Entities.FirstOrDefault(e => e.Ref == hit.Entity) ?? new EntityInfo(hit.Entity, false, EntityInfo.IsErrorQueueName(hit.Entity.Name));
+        selected = entity;
+        selectedSub = hit.SubQueue;
+        selectedMessage = hit.Message;
+        filterMessageId = null;
+        checkedSeqs.Clear();
+        searchQuery = null;
+        missing = null;
+        UpdateUrl();
+    }
+
+    // ---------- Actions ----------
+
+    private bool CanAct => selected is not null && MessageActions.CanActOnSingleMessages(selected, selectedSub);
+
+    private int CurrentCount => selected is null ? 0
+        : snapshot.Counts.GetValueOrDefault(selected.Ref.Path) is { } c ? (selectedSub == SubQueueKind.DeadLetter ? c.DeadLetter.Value : c.Active.Value) : 0;
+
+    private string Source => selected is null ? "" : selectedSub == SubQueueKind.DeadLetter ? $"{selected.Ref.Path} (dead-letter)" : selected.Ref.Path;
+
+    private IReadOnlyDictionary<string, IReadOnlyList<string>> SubscriptionsByTopic() =>
+        snapshot.Entities.Where(e => e.Ref.Kind == EntityKind.Subscription)
+            .GroupBy(e => e.Ref.TopicName!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(e => e.Ref.Name).ToList(), StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<PeekedMessage> Known(IReadOnlyCollection<long> seqs)
+    {
+        var all = (list?.Messages ?? []).Concat(selectedMessage is null ? [] : [selectedMessage]);
+        return all.Where(m => seqs.Contains(m.SequenceNumber)).DistinctBy(m => m.SequenceNumber);
+    }
+
+    private void ConfirmResend(IReadOnlyCollection<long> seqs)
+    {
+        if (selected is null) return;
+        var (entity, sub, source) = (selected, selectedSub, Source);
+        var subs = SubscriptionsByTopic();
+        var targets = Known(seqs).Select(m => ResendTargetResolver.Resolve(entity.Ref, sub, m, subs)).OfType<ResendTarget>()
+            .DistinctBy(t => (t.Kind, t.EntityName)).ToList();
+        var targetText = targets.Count == 0 ? "its original destination" : string.Join(", ", targets.Select(t => t.EntityName));
+        var notes = targets.Where(t => t.Kind == EntityKind.Topic)
+            .Select(t => $"This sends to topic {t.EntityName}, so every subscription receives a copy: {string.Join(", ", t.FanOutSubscriptions)}.")
+            .ToList();
+
+        confirm = new("Resend", [$"Move {Plural(seqs.Count)} from {source} to {targetText}?"], notes, "Resend", false, () => GuardAsync("resend", async () =>
+        {
+            var result = await Actions.ResendAsync(entity.Ref, sub, seqs, CancellationToken.None);
+            await AfterActionAsync(result, result.Summary("Resent", $"to {result.Target ?? targetText}"), seqs);
+        }));
+    }
+
+    private void ConfirmDelete(IReadOnlyCollection<long> seqs)
+    {
+        if (selected is null) return;
+        var (entity, sub, source) = (selected, selectedSub, Source);
+        confirm = new("Delete", [$"Permanently delete {Plural(seqs.Count)} from {source}? This can't be undone."], [], "Delete", true, () => GuardAsync("delete", async () =>
+        {
+            var result = await Actions.DeleteAsync(entity.Ref, sub, seqs, CancellationToken.None);
+            await AfterActionAsync(result, result.Summary("Deleted", $"from {source}"), seqs);
+        }));
+    }
+
+    private void ConfirmPurge()
+    {
+        if (selected is null) return;
+        var (entity, sub, source, count) = (selected, selectedSub, Source, CurrentCount);
+        List<string> notes = sub == SubQueueKind.Active ? ["Consumers may be taking messages at the same time."] : [];
+        confirm = new("Purge", [$"Permanently delete all {Plural(count)} in {source}? This can't be undone."], notes, "Purge", true, () => GuardAsync("purge", async () =>
+        {
+            var result = await Actions.PurgeAsync(entity.Ref, sub, CancellationToken.None);
+            await AfterActionAsync(result, $"Purged {result.Succeeded:N0} message{(result.Succeeded == 1 ? "" : "s")} from {source}", null);
+        }));
+    }
+
+    /// <summary>Any failure an action didn't handle becomes a problem toast; the page keeps working.</summary>
+    private async Task GuardAsync(string what, Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Couldn't {Action}", what);
+            ShowToast(new($"Couldn't {what}", false, [MessageActions.Explain(ex)]));
+            await Monitor.RefreshNowAsync(includeEntities: false);
+            snapshot = Monitor.Current;
+            if (list is not null) await list.ReloadAsync();
+        }
+    }
+
+    private static string Plural(int n) => n == 1 ? "1 message" : $"{n:N0} messages";
+
+    private async Task AfterActionAsync(ActionResult result, string summary, IReadOnlyCollection<long>? seqs)
+    {
+        ShowToast(new(summary, result.Failures.Count == 0 && result.Warnings.Count == 0, [.. result.Failures.Distinct(), .. result.Warnings]));
+        checkedSeqs.Clear();
+        if (selectedMessage is not null && (seqs is null || seqs.Contains(selectedMessage.SequenceNumber)))
+        {
+            selectedMessage = null;
+            filterMessageId = null;
+            UpdateUrl();
+        }
+        await Monitor.RefreshNowAsync(includeEntities: false); // actions change counts, not entities
+        snapshot = Monitor.Current;
+        if (list is not null) await list.ReloadAsync();
+    }
+
+    private void ShowToast(Toast.ToastMessage message)
+    {
+        toast = message;
+        toastTimer?.Cancel();
+        if (!message.Success) return; // problems stay until dismissed
+        var cts = toastTimer = new CancellationTokenSource();
+        _ = Task.Delay(6000, cts.Token).ContinueWith(_ => InvokeAsync(() => { if (toast == message) { toast = null; StateHasChanged(); } }),
+            cts.Token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    }
+
+    // ---------- Send / clone ----------
+
+    private IReadOnlyList<EntityRef> SendTargets =>
+        snapshot.Entities.Where(e => e.Ref.Kind is EntityKind.Queue or EntityKind.Topic && !e.RequiresSession).Select(e => e.Ref).ToList();
+
+    private string DefaultTarget() => selected?.Ref switch
+    {
+        { Kind: EntityKind.Subscription } s => $"topic:{s.TopicName}",
+        { Kind: EntityKind.Topic } t => $"topic:{t.Name}",
+        { } q => $"queue:{q.Name}",
+        null => SendTargets.FirstOrDefault() is { } first ? SendMessageDialog.Value(first) : "",
+    };
+
+    private void OpenSend(PeekedMessage? from)
+    {
+        if (from is null)
+        {
+            sendDraft = new() { Target = DefaultTarget() };
+            return;
+        }
+
+        var isMassTransit = MassTransitEnvelope.TryParse(from.Body, from.ContentType, out _);
+        var draft = new SendMessageDialog.SendDraft
+        {
+            Target = DefaultTarget(),
+            Body = from.Body.ToString(),
+            ContentType = from.ContentType ?? "",
+            Subject = from.Subject,
+            CorrelationId = from.CorrelationId,
+            IsClone = true,
+            Note = isMassTransit
+                ? "This is the full MassTransit envelope, so consumers accept it. A new message id is generated unless you set one."
+                : "A new message id is generated unless you set one.",
+        };
+        foreach (var (key, value) in from.ApplicationProperties.Where(p => !MassTransitEnvelope.IsFaultDetailHeader(p.Key)))
+            draft.Properties.Add(new() { Key = key, Value = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "" });
+        sendDraft = draft;
+    }
+
+    private async Task<bool> SendAsync(SendRequest request)
+    {
+        var result = await Actions.SendAsync(request, CancellationToken.None);
+        ShowToast(new(result.Summary("Sent", $"to {request.EntityName}"), result.Failures.Count == 0, [.. result.Failures]));
+        if (result.Succeeded == 0) return false;
+        await Monitor.RefreshNowAsync(includeEntities: false); // actions change counts, not entities
+        snapshot = Monitor.Current;
+        if (list is not null) await list.ReloadAsync();
+        return true;
+    }
+
+    private void ToggleLive(ChangeEventArgs e) => Monitor.Paused = e.Value is false;
+
+    private async Task RefreshAsync()
+    {
+        refreshing = true;
+        try
+        {
+            await Monitor.RefreshNowAsync();
+            snapshot = Monitor.Current;
+            if (list is not null) await list.ReloadAsync();
+        }
+        finally { refreshing = false; }
+    }
+
+    private Task SwitchThemeAsync() => Theme.SwitchThemeAsync();
+
+    public void Dispose()
+    {
+        Monitor.Changed -= OnChanged;
+        toastTimer?.Cancel();
+    }
+}

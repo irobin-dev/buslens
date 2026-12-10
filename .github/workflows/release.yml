@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  release:
+    name: Publish ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # create the GitHub release
+      packages: write   # push the image to ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read the version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not v<major>.<minor>.<patch>[-prerelease]."
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then prerelease=true; else prerelease=false; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Pack BusLens.Hosting
+        run: dotnet pack src/BusLens.Hosting -c Release -p:Version=${{ steps.version.outputs.version }} -o artifacts/packages
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the multi-arch image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          # Pre-releases don't move :latest.
+          if [ "$PRERELEASE" = "true" ]; then tags="$VERSION"; else tags="$VERSION;latest"; fi
+          dotnet publish src/BusLens -c Release -t:PublishContainer \
+            -p:Version="$VERSION" \
+            -p:ContainerRegistry=ghcr.io \
+            -p:ContainerRepository=irobin-dev/buslens \
+            -p:ContainerImageTag= \
+            -p:ContainerImageTags="\"$tags\"" \
+            -p:ContainerRuntimeIdentifiers="\"linux-x64;linux-arm64\""
+
+      # The package's AddBusLens defaults to ghcr.io/irobin-dev/buslens:<package version>, and a NuGet version can never be
+      # replaced, so the package is pushed only once that image is in the registry.
+      - name: Check the image is in the registry
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: docker manifest inspect "ghcr.io/irobin-dev/buslens:$VERSION" > /dev/null
+
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::notice::NUGET_API_KEY is not set; skipping the NuGet.org push."
+            exit 0
+          fi
+          dotnet nuget push "artifacts/packages/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      # A new GHCR package is private; until it is made public (see CONTRIBUTING.md, "Releases"), nobody else can pull it.
+      - name: Check the image can be pulled anonymously
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker logout ghcr.io
+          if ! docker manifest inspect "ghcr.io/irobin-dev/buslens:$VERSION" > /dev/null; then
+            echo "::warning::ghcr.io/irobin-dev/buslens:$VERSION can't be pulled anonymously. Make the package public: GitHub > Packages > buslens > Package settings > Change visibility > Public."
+          fi
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::warning::No '## [$VERSION]' section in CHANGELOG.md; using a default note."
+            echo "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md)." > release-notes.md
+          fi
+          {
+            echo
+            echo "**NuGet:** \`dotnet add package BusLens.Hosting --version $VERSION\`"
+            echo
+            echo "**Image:** \`ghcr.io/irobin-dev/buslens:$VERSION\` (linux/amd64, linux/arm64)"
+          } >> release-notes.md
+          cat release-notes.md
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" artifacts/packages/*.nupkg artifacts/packages/*.snupkg \
+            --title "BusLens $VERSION" \
+            --notes-file release-notes.md \
+            "${flags[@]}"

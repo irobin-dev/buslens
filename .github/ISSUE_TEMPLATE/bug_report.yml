@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in BusLens doesn't work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't include secrets or private message contents.
+        Security problems go through private reporting instead: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the emulator with ...
+        2. Send a message to ...
+        3. Open ... in BusLens
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: BusLens version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run BusLens?
+      options:
+        - Aspire (BusLens.Hosting NuGet package)
+        - Container image with Docker Desktop
+        - Container image with Docker Engine (Linux)
+        - Container image with Podman
+        - From source
+    validations:
+      required: true
+  - type: input
+    id: emulator
+    attributes:
+      label: Service Bus emulator image tag
+      placeholder: "mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1"
+  - type: input
+    id: messaging
+    attributes:
+      label: Messaging library in your app
+      description: For example MassTransit 8.x, MassTransit 7.x, NServiceBus, Azure.Messaging.ServiceBus.
+  - type: input
+    id: os
+    attributes:
+      label: OS and browser
+      placeholder: "macOS 15, Chrome 140"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: BusLens's console output (Aspire dashboard or `docker logs`). Will be shown as code.
+      render: text

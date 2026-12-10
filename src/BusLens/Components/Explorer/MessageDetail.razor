@@ -1,0 +1,69 @@
+@using BusLens.Formatting
+
+<section class="detail" data-testid="message-detail">
+    <header class="detail-header">
+        <h2 data-testid="detail-title">
+            <span class="detail-type">@title</span>
+            <span class="detail-id mono" title="Message id">@Message.MessageId</span>
+        </h2>
+        <div class="detail-sub">
+            #@Message.SequenceNumber.ToString("N0") · enqueued @Message.EnqueuedTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") · delivered @Message.DeliveryCount×
+        </div>
+        @Actions
+    </header>
+
+    <div class="detail-body">
+        <FaultPanel Fault="fault" DeadLetterReason="@Message.DeadLetterReason" DeadLetterDescription="@Message.DeadLetterErrorDescription" />
+
+        <div class="tabs" role="tablist">
+            <button role="tab" data-testid="tab-message" aria-selected="@(tab == Tab.Message ? "true" : "false")" @onclick="() => tab = Tab.Message">
+                @(envelope is not null ? "Message" : "Body")
+            </button>
+            @if (envelope is not null)
+            {
+                <button role="tab" data-testid="tab-envelope" aria-selected="@(tab == Tab.Envelope ? "true" : "false")" @onclick="() => tab = Tab.Envelope">Envelope</button>
+            }
+            <button role="tab" data-testid="tab-properties" aria-selected="@(tab == Tab.Properties ? "true" : "false")" @onclick="() => tab = Tab.Properties">
+                Properties <span class="tab-count">@(Message.ApplicationProperties.Count)</span>
+            </button>
+        </div>
+
+        @switch (tab)
+        {
+            case Tab.Message: <JsonView Tokens="messageTokens" /> break;
+            case Tab.Envelope: <JsonView Tokens="envelopeTokens" /> break;
+            case Tab.Properties: <PropertiesView Message="Message" /> break;
+        }
+    </div>
+</section>
+
+@code {
+    private enum Tab { Message, Envelope, Properties }
+
+    [Parameter, EditorRequired] public PeekedMessage Message { get; set; } = null!;
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    private PeekedMessage? shown;
+    private Tab tab = Tab.Message;
+    private string title = "";
+    private MassTransitEnvelopeInfo? envelope;
+    private FaultInfo? fault;
+    private IReadOnlyList<JsonToken> messageTokens = [];
+    private IReadOnlyList<JsonToken> envelopeTokens = [];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(shown, Message)) return;
+        var sameMessage = shown?.SequenceNumber == Message.SequenceNumber && shown.MessageId == Message.MessageId;
+        shown = Message;
+
+        MassTransitEnvelope.TryParse(Message.Body, Message.ContentType, out envelope);
+        fault = MassTransitEnvelope.GetFault(Message.ApplicationProperties);
+        title = envelope?.ShortType ?? MassTransitEnvelope.ShortTypeFromHeaders(Message.ApplicationProperties) ?? Message.Subject ?? "Message";
+        messageTokens = envelope?.InnerMessage is { } inner
+            ? JsonFormatter.Format(BinaryData.FromString(inner))
+            : JsonFormatter.Format(Message.Body, MassTransitEnvelope.OpaqueFormat(Message.ContentType) ?? "binary");
+        envelopeTokens = envelope is null ? [] : JsonFormatter.Format(BinaryData.FromString(envelope.Envelope));
+        if (!sameMessage || (tab == Tab.Envelope && envelope is null)) tab = Tab.Message;
+    }
+}

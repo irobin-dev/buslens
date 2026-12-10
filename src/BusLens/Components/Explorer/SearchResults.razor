@@ -1,0 +1,114 @@
+@using BusLens.Formatting
+@inject MessageSearch Search
+@inject BusMonitor Monitor
+@inject Microsoft.Extensions.Options.IOptions<ExplorerOptions> Options
+@inject BusLens.Components.CircuitLifetime Lifetime
+@implements IDisposable
+
+<section class="list" data-testid="search-results">
+    <header class="list-header">
+        <div class="list-title">
+            <span class="list-kind">Search</span>
+            <span class="list-path">“@Query”</span>
+        </div>
+        <div class="search-status">
+            @if (running)
+            {
+                <FluentSpinner Size="SpinnerSize.Tiny" />
+                <span>Searching… @hits.Count @(hits.Count == 1 ? "match" : "matches")</span>
+                <button class="link-btn" data-testid="search-cancel" @onclick="Cancel">Cancel</button>
+            }
+            else
+            {
+                <span>@hits.Count @(hits.Count == 1 ? "match" : "matches")@(cancelled ? " (cancelled)" : "") across every queue and subscription</span>
+            }
+            <button class="link-btn" @onclick="() => OnClose.InvokeAsync()">Close</button>
+        </div>
+    </header>
+    <div class="list-body">
+        @if (!running && hits.Count == 0)
+        {
+            <div class="list-empty">No messages contain “@Query”. Search looks at bodies, ids, subjects and application properties.</div>
+        }
+        else
+        {
+            <table class="grid">
+                <thead>
+                    <tr><th class="c-where">Where</th><th class="c-type">Type</th><th class="c-id">Message id</th><th class="c-match">Matched</th><th>Preview</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var (h, summary) in hits)
+                    {
+                        <tr data-testid="search-hit" @onclick="() => OnOpen.InvokeAsync(h)">
+                            <td class="c-where" title="@h.Entity.Path">
+                                <span class="where-path">@h.Entity.Path</span>
+                                @if (h.SubQueue == SubQueueKind.DeadLetter) { <span class="reason">dead-letter</span> }
+                            </td>
+                            <td class="c-type" title="@summary.Type">@summary.Type</td>
+                            <td class="c-id mono" title="@h.Message.MessageId">@h.Message.MessageId</td>
+                            <td class="c-match"><span class="tag">@h.MatchedIn</span></td>
+                            <td class="c-preview"><span class="preview mono">@summary.Preview</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Query { get; set; } = "";
+    [Parameter] public EventCallback<SearchHit> OnOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly List<(SearchHit Hit, MessageSummary Summary)> hits = [];
+    private CancellationTokenSource? cts;
+    private string? started;
+    private bool running;
+    private bool cancelled;
+
+    protected override void OnParametersSet()
+    {
+        if (started == Query) return;
+        started = Query;
+        cts?.Cancel();
+        cts = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token); // stops when the tab goes away
+        hits.Clear();
+        cancelled = false;
+        _ = RunAsync(Query, cts.Token);
+    }
+
+    /// <summary>Streams hits into the table, repainting at most every 100 ms.</summary>
+    private async Task RunAsync(string query, CancellationToken ct)
+    {
+        running = true;
+        var lastPaint = DateTime.MinValue; // paint the first hit at once
+        try
+        {
+            // Entities the live view already knows are searched while the full list is read from the emulator.
+            await foreach (var hit in Search.SearchAsync(query, Options.Value.CountCap, ct, Monitor.Current.Entities))
+            {
+                hits.Add((hit, MessageSummary.Of(hit.Message)));
+                if (DateTime.UtcNow - lastPaint > TimeSpan.FromMilliseconds(100))
+                {
+                    lastPaint = DateTime.UtcNow;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException) { cancelled = true; }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* emulator went away: show what we have */ }
+        finally
+        {
+            if (!ct.IsCancellationRequested || cancelled)
+            {
+                running = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private void Cancel() => cts?.Cancel();
+
+    public void Dispose() => cts?.Cancel();
+}

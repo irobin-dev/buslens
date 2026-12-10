@@ -1,0 +1,71 @@
+@* Why the message is here: MassTransit fault headers (any version; also when MassTransit dead-letters natively)
+   and/or the broker's dead-letter reason. Plain apps only ever show the broker's reason. *@
+@if (Fault is not null || DeadLetterReason is not null)
+{
+    <div class="fault" data-testid="fault-panel" role="alert">
+        <div class="fault-head">
+            <span class="fault-icon" aria-hidden="true">!</span>
+            <div class="fault-titles">
+                @if (Fault?.ExceptionType is { } type)
+                {
+                    <div class="fault-type">@type</div>
+                }
+                else if (Fault?.IsSkipped == true && DeadLetterReason is null)
+                {
+                    <div class="fault-type">Skipped: no consumer took this message type</div>
+                }
+                else
+                {
+                    <div class="fault-type">Dead-lettered@(DeadLetterReason is null ? "" : $": {DeadLetterReason}")</div>
+                }
+                @if (Fault?.Message is { } message)
+                {
+                    <div class="fault-message">@message</div>
+                }
+                else if (DeadLetterDescription is { } description)
+                {
+                    <div class="fault-message">@description</div>
+                }
+            </div>
+        </div>
+        <dl class="fault-facts">
+            @if (Fault is not null && DeadLetterReason is not null)
+            {
+                <dt>Dead-letter reason</dt><dd>@DeadLetterReason @(DeadLetterDescription is null ? "" : $"— {DeadLetterDescription}")</dd>
+            }
+            @if (Fault?.InputAddress is { } input)
+            {
+                <dt>Failed in</dt><dd class="mono">@input</dd>
+            }
+            @if (Fault?.ConsumerType is { } consumer)
+            {
+                <dt>Consumer</dt><dd class="mono">@consumer</dd>
+            }
+            @if (Fault?.Timestamp is { } at)
+            {
+                <dt>Failed at</dt><dd title="@at.ToString("O")">@at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd>
+            }
+            @if (Fault?.RetryCount is { } retries)
+            {
+                <dt>Retries</dt><dd>@retries</dd>
+            }
+            @if (Fault?.ExceptionType is not null && Fault.Host is { } host)
+            {
+                <dt>Host</dt><dd class="mono">@host</dd>
+            }
+        </dl>
+        @if (Fault?.StackTrace is { Length: > 0 } stack)
+        {
+            <details class="fault-stack">
+                <summary>Stack trace</summary>
+                <pre>@stack</pre>
+            </details>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public FaultInfo? Fault { get; set; }
+    [Parameter] public string? DeadLetterReason { get; set; }
+    [Parameter] public string? DeadLetterDescription { get; set; }
+}

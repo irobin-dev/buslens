@@ -1,0 +1,151 @@
+@* Left pane. Plain markup on Fluent tokens: it re-renders every second, so it stays as light as possible. *@
+<nav class="tree" data-testid="entity-tree" aria-label="Queues and topics">
+    <div class="search">
+        <input type="search" placeholder="Search all messages…" aria-label="Search all messages" data-testid="search-box"
+               @bind="searchText" @bind:event="oninput" @onkeydown="OnSearchKey" />
+        <span class="search-kbd" aria-hidden="true">↵</span>
+    </div>
+    <div class="tree-group">
+        <div class="tree-group-header">
+            <span>Queues</span><span class="tree-group-count">@queues.Count</span>
+        </div>
+        @foreach (var q in queues)
+        {
+            @Row(q, 0)
+        }
+        @if (queues.Count == 0)
+        {
+            <div class="tree-empty">No queues yet</div>
+        }
+    </div>
+
+    <div class="tree-group">
+        <div class="tree-group-header">
+            <span>Topics</span><span class="tree-group-count">@topics.Count</span>
+        </div>
+        @foreach (var (topic, subs) in topics)
+        {
+            var collapsed = Collapsed.Contains(topic.Ref.Name);
+            var topicSelected = Selected == topic.Ref;
+            <div class="tree-row topic @(IsFaultTopic(topic) ? "dim" : "") @(topicSelected ? "selected" : "")" data-testid="entity-@topic.Ref.Path"
+                 role="treeitem" tabindex="0" aria-expanded="@(!collapsed ? "true" : "false")" aria-selected="@(topicSelected ? "true" : "false")"
+                 title="@topic.Ref.Path" @onclick="() => Select(topic, SubQueueKind.Active)"
+                 @onkeydown="e => OnRowKey(e, topic, () => Toggle(topic.Ref.Name))">
+                <span class="chevron @(collapsed ? "" : "open")" role="button" aria-label="Expand or collapse"
+                      @onclick="() => Toggle(topic.Ref.Name)" @onclick:stopPropagation="true">›</span>
+                <span class="glyph topic-glyph" aria-hidden="true"></span>
+                <span class="name">@topic.Ref.Name</span>
+                <span class="meta">@subs.Count sub@(subs.Count == 1 ? "" : "s")</span>
+            </div>
+            @if (!collapsed)
+            {
+                foreach (var s in subs)
+                {
+                    @Row(s, 1)
+                }
+            }
+        }
+        @if (topics.Count == 0)
+        {
+            <div class="tree-empty">No topics yet</div>
+        }
+    </div>
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public BusSnapshot Snapshot { get; set; } = BusSnapshot.Initial;
+    [Parameter] public EntityRef? Selected { get; set; }
+    [Parameter] public SubQueueKind SelectedSubQueue { get; set; }
+    [Parameter] public EventCallback<(EntityInfo Entity, SubQueueKind SubQueue)> OnSelect { get; set; }
+    [Parameter] public string? SearchText { get; set; }
+    [Parameter] public EventCallback<string?> OnSearch { get; set; }
+
+    private string? searchText;
+    private string? lastSearchParam;
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && (searchText?.Trim().Length ?? 0) >= MessageSearch.MinLength)
+            await OnSearch.InvokeAsync(searchText!.Trim());
+        else if (e.Key == "Escape")
+        {
+            searchText = null;
+            await OnSearch.InvokeAsync(null);
+        }
+    }
+
+    private static readonly HashSet<string> Collapsed = new(StringComparer.OrdinalIgnoreCase);
+    private List<EntityInfo> queues = [];
+    private List<(EntityInfo Topic, List<EntityInfo> Subs)> topics = [];
+
+    protected override void OnParametersSet()
+    {
+        if (SearchText != lastSearchParam) { lastSearchParam = SearchText; searchText = SearchText; }
+        queues = Snapshot.Entities.Where(e => e.Ref.Kind == EntityKind.Queue).ToList();
+        topics = [];
+        foreach (var e in Snapshot.Entities)
+        {
+            if (e.Ref.Kind == EntityKind.Topic) topics.Add((e, []));
+            else if (e.Ref.Kind == EntityKind.Subscription && topics.Count > 0) topics[^1].Subs.Add(e);
+        }
+    }
+
+    private static bool IsFaultTopic(EntityInfo topic) => MassTransitEnvelope.IsFaultTopic(topic.Ref.Name);
+
+    private void Toggle(string topic)
+    {
+        if (!Collapsed.Remove(topic)) Collapsed.Add(topic);
+    }
+
+    private Task Select(EntityInfo entity, SubQueueKind sub) =>
+        entity.RequiresSession ? Task.CompletedTask : OnSelect.InvokeAsync((entity, sub));
+
+    /// <summary>Enter opens the row; on a topic, ArrowLeft/ArrowRight collapse and expand it.</summary>
+    private Task OnRowKey(KeyboardEventArgs k, EntityInfo entity, Action? toggle)
+    {
+        if (k.Key == "Enter") return Select(entity, SubQueueKind.Active);
+        if (toggle is not null && (k.Key == "ArrowRight") == Collapsed.Contains(entity.Ref.Name) && k.Key is "ArrowLeft" or "ArrowRight")
+            toggle();
+        return Task.CompletedTask;
+    }
+
+    private RenderFragment Row(EntityInfo e, int depth) => __builder =>
+    {
+        var path = e.Ref.Path;
+        var counts = Snapshot.Counts.GetValueOrDefault(path);
+        var isSelected = Selected == e.Ref;
+        <div class="tree-row @(depth > 0 ? "child" : "") @(isSelected ? "selected" : "") @(e.RequiresSession ? "disabled" : "")"
+             data-testid="entity-@path" role="treeitem" aria-selected="@(isSelected ? "true" : "false")"
+             aria-disabled="@(e.RequiresSession ? "true" : "false")" tabindex="0"
+             title="@(e.RequiresSession ? "Session-enabled: browsing sessions is not supported" : path)"
+             @onclick="() => Select(e, SubQueueKind.Active)" @onkeydown="k => OnRowKey(k, e, null)">
+            <span class="glyph @(e.Ref.Kind == EntityKind.Queue ? "queue-glyph" : "sub-glyph") @(e.IsMassTransitErrorQueue ? "error-glyph" : "")" aria-hidden="true"></span>
+            <span class="name">@e.Ref.Name</span>
+            @if (e.IsMassTransitErrorQueue)
+            {
+                if (e.Ref.Name.EndsWith("_skipped", StringComparison.OrdinalIgnoreCase))
+                {
+                    <span class="tag tag-error" title="MassTransit skipped queue: messages no consumer took">skipped</span>
+                }
+                else
+                {
+                    <span class="tag tag-error" title="MassTransit error queue: messages a consumer gave up on">error</span>
+                }
+            }
+            @if (e.RequiresSession) { <span class="tag">sessions</span> }
+            @if (e.ForwardTo is { } fwd) { <span class="tag" title="Auto-forwards to @fwd">→ @fwd</span> }
+            <span class="spacer"></span>
+            @if (counts is not null)
+            {
+                <span class="count @(counts.Active.Value == 0 ? "zero" : "") @(isSelected && SelectedSubQueue == SubQueueKind.Active ? "on" : "")"
+                      data-testid="active-@path" title="Waiting messages">@counts.Active.Display</span>
+                @if (counts.DeadLetter.Value > 0)
+                {
+                    <button class="count dlq @(isSelected && SelectedSubQueue == SubQueueKind.DeadLetter ? "on" : "")" data-testid="dlq-@path"
+                            title="Dead-lettered messages — open the dead-letter queue"
+                            @onclick="() => Select(e, SubQueueKind.DeadLetter)" @onclick:stopPropagation="true">@counts.DeadLetter.Display</button>
+                }
+            }
+        </div>
+    };
+}

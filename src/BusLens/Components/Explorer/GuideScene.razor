@@ -1,0 +1,160 @@
+@* One animated scene per guide step. Pure CSS: each element's resting style is the scene's final frame, so with
+   reduced motion the picture is still complete. Positions are on a 640 × 400 stage. *@
+
+<div class="scene s@(Step)" data-testid="guide-scene" role="img" aria-label="@Alt">
+    @switch (Step)
+    {
+        case 1:
+            <div class="frame">
+                <div class="win-bar"><i></i><i></i><i></i><span>BusLens</span></div>
+                <div class="panes">
+                    <div class="pane p1">
+                        <b class="num">1</b>
+                        <div class="row"><span class="g q"></span><em style="width:60%"></em></div>
+                        <div class="row sel"><span class="g q err"></span><em style="width:72%"></em><span class="cnt red">2</span></div>
+                        <div class="row"><span class="g t"></span><em style="width:50%"></em></div>
+                        <div class="row child"><span class="g s"></span><em style="width:55%"></em></div>
+                        <div class="cap">Where</div>
+                    </div>
+                    <div class="pane p2">
+                        <b class="num">2</b>
+                        <div class="tabs"><span class="on">Waiting</span><span>Dead-letter</span></div>
+                        <div class="line sel"><em style="width:30%"></em><span class="fault">fault</span><em style="width:28%"></em></div>
+                        <div class="line"><em style="width:40%"></em><em style="width:30%"></em></div>
+                        <div class="line"><em style="width:35%"></em><em style="width:34%"></em></div>
+                        <div class="cap">What's there</div>
+                    </div>
+                    <div class="pane p3">
+                        <b class="num">3</b>
+                        <div class="redcard"><em style="width:70%"></em><em style="width:50%"></em></div>
+                        <div class="json"><em style="width:40%"></em><em style="width:65%"></em><em style="width:52%"></em></div>
+                        <div class="cap">What's inside</div>
+                    </div>
+                </div>
+                <div class="cursor"></div>
+            </div>
+            break;
+
+        case 2:
+            <div class="lane-title at" style="--x:320px;--y:34px">Queue <small>one message → one reader</small></div>
+            <div class="track at" style="--x:310px;--y:110px;width:470px"></div>
+            <div class="node prod at" style="--x:70px;--y:110px">API</div>
+            <div class="box at" style="--x:300px;--y:110px"><span class="g q"></span>submit-order</div>
+            <div class="node work at" style="--x:550px;--y:110px">⚙ Worker</div>
+            <div class="msg m2a"></div>
+
+            <div class="lane-title at" style="--x:320px;--y:208px">Topic <small>every subscription gets a copy</small></div>
+            <div class="track at" style="--x:185px;--y:300px;width:230px"></div>
+            <div class="fork up at" style="--x:400px;--y:276px"></div>
+            <div class="fork down at" style="--x:400px;--y:324px"></div>
+            <div class="node prod at" style="--x:70px;--y:300px">API</div>
+            <div class="box at" style="--x:280px;--y:300px"><span class="g t"></span>order-accepted</div>
+            <div class="box sub at" style="--x:540px;--y:252px"><span class="g s"></span>notification-sub</div>
+            <div class="box sub at" style="--x:540px;--y:348px"><span class="g s"></span>audit-sub</div>
+            <div class="msg m2b"></div>
+            <div class="msg m2c"></div>
+            break;
+
+        case 3:
+            <div class="card tree3 at" style="--x:280px;--y:200px">
+                <div class="r3"><span class="g q"></span>submit-order<span class="sp"></span><span class="cnt"><span class="tick t1"><i>0</i><i>1</i><i>2</i><i>3</i></span></span></div>
+                <div class="r3"><span class="g q err"></span>submit-order_error<span class="tag">error</span><span class="sp"></span><span class="cnt"><span class="tick t2"><i>0</i><i>1</i><i>2</i></span></span></div>
+                <div class="r3"><span class="g t"></span>order-accepted<span class="sp"></span><span class="meta">1 sub</span></div>
+                <div class="r3 child"><span class="g s"></span>notification-sub<span class="sp"></span><span class="cnt">0</span><span class="cnt red pop">2</span></div>
+            </div>
+            <div class="live3 at" style="--x:540px;--y:58px"><span class="pulse"></span>Live · every second</div>
+            <div class="callout c-grey at" style="--x:548px;--y:160px">grey<br /><small>waiting</small></div>
+            <div class="callout c-red at" style="--x:548px;--y:290px">red<br /><small>needs you</small></div>
+            break;
+
+        case 4:
+            <div class="box at" style="--x:200px;--y:110px"><span class="g q"></span>submit-order</div>
+            <div class="node work fail at" style="--x:500px;--y:110px">⚙ Worker<b class="x">✕</b></div>
+            <div class="tries at" style="--x:500px;--y:44px"><span class="try a">try 1</span><span class="try b">try 2</span><span class="try c">try 3</span></div>
+            <div class="drop at" style="--x:415px;--y:205px"></div>
+            <div class="box errbox at" style="--x:330px;--y:300px"><span class="g q err"></span>submit-order_error<span class="tag">error</span>
+                <span class="cnt flip"><i class="was">0</i><i class="now">1</i></span></div>
+            <div class="note4 at" style="--x:330px;--y:362px">Gave up after 3 tries → parked for you</div>
+            <div class="msg m4"></div>
+            break;
+
+        case 5:
+            <div class="node prod at" style="--x:96px;--y:110px">order-accepted</div>
+            <div class="track at" style="--x:220px;--y:110px;width:110px"></div>
+            <div class="box at" style="--x:310px;--y:110px"><span class="g s"></span>notification-sub</div>
+            <div class="chute at" style="--x:310px;--y:205px"></div>
+            <div class="tray at" style="--x:310px;--y:300px"><span>Dead-letter</span><span class="cnt red">1</span></div>
+            <div class="reason at" style="--x:310px;--y:205px">MaxDeliveryCountExceeded</div>
+            <div class="msg m5"></div>
+            <div class="whys at" style="--x:548px;--y:270px">
+                <span style="--i:0">⟳ Too many tries</span>
+                <span style="--i:1">⏱ Expired</span>
+                <span style="--i:2">⛔ Rejected</span>
+            </div>
+            break;
+
+        case 6:
+            <div class="card detail6 at" style="--x:320px;--y:200px">
+                <div class="d-title">SubmitOrder <small>#2 · delivered 0×</small></div>
+                <div class="d-actions"><span class="b primary">Resend</span><span class="b">Clone…</span><span class="b ghost">Delete</span></div>
+                <div class="d-fault"><b>!</b><div><strong>InvalidOperationException</strong><span>Out of stock for order f531…</span><small>Failed in submit-order · 13:27:07</small></div></div>
+                <div class="d-tabs"><span>Message</span><span>Envelope</span><span>Properties</span><i class="ink"></i></div>
+                <div class="d-body">
+                    <pre class="pv v1">{
+  <k>"orderId"</k>: <s>"f531…"</s>,
+  <k>"quantity"</k>: <n>3</n>
+}</pre>
+                    <pre class="pv v2">{
+  <k>"messageType"</k>: [<s>"urn:message:…"</s>],
+  <k>"message"</k>: { … }
+}</pre>
+                    <pre class="pv v3"><k>MessageId</k>      2d01…
+<k>Enqueued</k>       13:27:09
+<k>MT-Fault-…</k>     4 headers</pre>
+                </div>
+            </div>
+            break;
+
+        case 7:
+            <div class="box at" style="--x:180px;--y:100px"><span class="g q"></span>submit-order</div>
+            <div class="node work ok at" style="--x:480px;--y:100px">⚙ Worker<b class="v">✓</b></div>
+            <div class="box errbox at" style="--x:180px;--y:300px"><span class="g q err"></span>submit-order_error
+                <span class="cnt flip back"><i class="was">1</i><i class="now">0</i></span></div>
+            <div class="arc at" style="--x:180px;--y:200px"></div>
+            <div class="dialog7 at" style="--x:450px;--y:250px">
+                <strong>Resend</strong>
+                <span>Move 1 message from submit-order_error to submit-order?</span>
+                <div><i>Cancel</i><b>Resend</b></div>
+            </div>
+            <div class="msg m7"></div>
+            <div class="actions7 at" style="--x:320px;--y:372px"><span class="on">Resend</span><span>Delete</span><span>Purge</span><span>Send / Clone</span></div>
+            break;
+
+        case 8:
+            <div class="search8 at" style="--x:320px;--y:70px"><span class="mag"></span><span class="typed">1e7515b9</span><span class="caret"></span><kbd>↵</kbd></div>
+            <div class="results8 at" style="--x:320px;--y:190px">
+                <div style="--i:0"><b>submit-order_error</b><span>SubmitOrder</span><span class="tag">Body</span></div>
+                <div style="--i:1"><b>notification-sub</b><span class="red">dead-letter</span><span class="tag">MessageId</span></div>
+                <div style="--i:2"><b>submit-order</b><span>SubmitOrder</span><span class="tag">Property</span></div>
+            </div>
+            <div class="url8 at" style="--x:320px;--y:298px"><span class="lock"></span>localhost:5180/?q=1e7515b9<b>Copy link</b></div>
+            <div class="keys8 at" style="--x:320px;--y:360px"><kbd>Enter</kbd> open <kbd>Esc</kbd> clear <kbd>←</kbd><kbd>→</kbd> fold topics</div>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Step { get; set; }
+
+    private string Alt => Step switch
+    {
+        1 => "The explorer's three panes: entities, messages and message details",
+        2 => "A message travelling through a queue to one worker, and through a topic to two subscriptions",
+        3 => "Entity rows with counts going up and a red dead-letter count",
+        4 => "A worker failing a message three times before it moves to the error queue",
+        5 => "A message dropping from a subscription into its dead-letter queue",
+        6 => "A message's details: the red fault card and the Message, Envelope and Properties tabs",
+        7 => "Resend moving a message from the error queue back to its queue, where the worker succeeds",
+        _ => "Searching for an id, results streaming in, and a shareable link",
+    };
+}

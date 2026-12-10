@@ -1,0 +1,59 @@
+<div class="props" data-testid="properties-view">
+    <h3>System properties</h3>
+    <table class="kv">
+        <tbody>
+            @Row("Message id", Message.MessageId, mono: true)
+            @Row("Correlation id", Message.CorrelationId, mono: true)
+            @Row("Subject", Message.Subject)
+            @Row("Content type", Message.ContentType)
+            @Row("Sequence number", Message.SequenceNumber.ToString("N0"))
+            @Row("Enqueued", Message.EnqueuedTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff zzz"))
+            @Row("Delivery count", Message.DeliveryCount.ToString())
+            @Row("Time to live", Message.TimeToLive == TimeSpan.MaxValue ? "∞" : Message.TimeToLive.ToString())
+            @Row("Scheduled for", Message.ScheduledEnqueueTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+            @Row("State", Message.State)
+            @Row("Dead-letter reason", Message.DeadLetterReason)
+            @Row("Dead-letter description", Message.DeadLetterErrorDescription)
+            @Row("Dead-letter source", Message.DeadLetterSource)
+            @Row("Body size", $"{Message.Body.ToMemory().Length:N0} bytes")
+        </tbody>
+    </table>
+
+    <h3>Application properties <span class="muted">@Message.ApplicationProperties.Count</span></h3>
+    @if (Message.ApplicationProperties.Count == 0)
+    {
+        <p class="muted">None.</p>
+    }
+    else
+    {
+        <table class="kv">
+            <tbody>
+                @foreach (var (key, value) in Message.ApplicationProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    <tr class="@(MassTransitEnvelope.IsFaultDetailHeader(key) ? "fault-row" : "")">
+                        <th class="mono">@key</th>
+                        <td class="mono">@Format(value)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PeekedMessage Message { get; set; } = null!;
+
+    private static RenderFragment Row(string label, string? value, bool mono = false) => __builder =>
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        <tr><th>@label</th><td class="@(mono ? "mono" : "")">@value</td></tr>
+    };
+
+    private static string Format(object? value) => value switch
+    {
+        null => "null",
+        DateTimeOffset d => d.ToString("O"),
+        DateTime d => d.ToString("O"),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "",
+    };
+}
