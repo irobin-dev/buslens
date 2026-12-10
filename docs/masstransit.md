@@ -1,5 +1,8 @@
 # MassTransit support
 
+> **Setting up a MassTransit app with the emulator and BusLens?** Follow the
+> [step-by-step guide](masstransit-guide.md). This page is the reference for what BusLens recognises.
+
 BusLens works with any app that uses the Azure Service Bus emulator. MassTransit is optional, and BusLens does not
 reference any MassTransit package. When BusLens sees MassTransit's conventions, from any version (v7, v8 or v9), it adds
 extras: message type names, the inner message, fault details, and resend to the original queue.

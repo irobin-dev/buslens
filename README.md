@@ -18,6 +18,9 @@ MassTransit-only except the extra envelope and fault views.
 - **Aspire too:** run the same image from your AppHost, or use the optional `BusLens.Hosting` package to do it in one line.
 - **Local only:** it refuses to connect to anything but the emulator.
 
+**Using MassTransit?** Follow the [step-by-step guide](docs/masstransit-guide.md): three small changes to your app,
+none of them for BusLens.
+
 **See it working:** [buslens-samples](https://github.com/irobin-dev/buslens-samples) is a complete Aspire app
 (MassTransit v8 and v9, the plain Azure SDK, RabbitMQ) that sends real traffic through the emulator and runs BusLens
 from its image.
