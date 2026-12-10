@@ -8,6 +8,8 @@ open an issue first so we can agree on the approach before you write the code.
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (`global.json` accepts any 10.0 SDK, 10.0.100 or later)
 - Docker Desktop, Docker Engine or Podman. The emulator and the integration tests run in containers.
 - PowerShell (`pwsh`), only to install Playwright's browser dependencies on Linux.
+- Nothing else for Aspire: building `tests/BusLens.TestHost` downloads the matching Aspire CLI (17.0.1) through `dnx`
+  the first time, unless an `aspire` CLI is already on your `PATH`.
 
 ## Build
 

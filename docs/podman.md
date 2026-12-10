@@ -57,8 +57,12 @@ podman compose down
   `http://localhost:5180` works as with Docker Desktop.
 - `podman machine` needs enough memory for SQL Server (2 GB or more):
   `podman machine set --memory 4096` (with the machine stopped).
-- The SQL Server image is linux/amd64 only. On Apple silicon, Podman runs it under emulation
-  (Rosetta in recent Podman machines).
+- The SQL Server image is linux/amd64 only. On Apple silicon, Podman needs Rosetta to run it: without Rosetta
+  the machine falls back to QEMU and SQL Server crashes at startup (`Segmentation fault`, exit 139), so the
+  emulator stops with "SQL Health Check failed". Install Rosetta once with
+  `softwareupdate --install-rosetta --agree-to-license`, then recreate the machine
+  (`podman machine rm`, `podman machine init`, `podman machine start`); `podman machine inspect` shows
+  `"Rosetta": true`. Docker Desktop does not need this.
 
 ## Building the image with Podman
 

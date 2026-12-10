@@ -17,7 +17,7 @@
     Container image, built with the .NET SDK (no Dockerfile):
       dotnet publish src/BusLens -c Release -t:PublishContainer
     builds buslens:1.0.0 and buslens:latest for this machine's architecture into the local Docker
-    (or Podman: DOTNET_CONTAINER_RUNTIME=podman / -p:LocalRegistry=Podman).
+    (or Podman: -p:LocalRegistry=Podman).
     The release pushes the multi-arch image (linux/amd64 + linux/arm64) with:
       dotnet publish src/BusLens -c Release -t:PublishContainer -p:ContainerRuntimeIdentifiers="linux-x64;linux-arm64"
         -p:ContainerRegistry=ghcr.io -p:ContainerRepository=irobin-dev/buslens
