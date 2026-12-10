@@ -70,7 +70,7 @@ jobs:
 
       - name: Upload test results and logs
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: |
@@ -100,7 +100,7 @@ jobs:
       - name: Pack BusLens.Hosting
         run: dotnet pack src/BusLens.Hosting -c Release -o artifacts/packages
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: artifacts/packages/
