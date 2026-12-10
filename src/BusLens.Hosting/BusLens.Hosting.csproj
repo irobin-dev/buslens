@@ -35,8 +35,16 @@
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
+  <!-- Repo-wide transitive pinning would turn every pinned package into a dependency of the published package and
+       force those versions on users. Only the security fix below is passed on deliberately. -->
+  <PropertyGroup>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.Azure.ServiceBus" />
+    <!-- Aspire 17.0.1 brings 10.0.15, which has a high-severity advisory (NU1903). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
 
   <ItemGroup>
