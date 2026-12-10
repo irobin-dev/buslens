@@ -100,8 +100,15 @@ public sealed class MonitorTests(ExplorerAppFixture app) : IAsyncLifetime
         await WaitFor(monitor, s => s.State == BusState.Connected && s.Counts.ContainsKey(q), TimeSpan.FromSeconds(10));
 
         monitor.Paused = true;
-        await Task.Delay(Interval * 2, Ct); // let a refresh already running finish
+        // Pausing doesn't abort a refresh already running, and on a slow machine one can take seconds.
+        // Wait until the snapshot has stopped changing before checking that nothing else refreshes.
         var at = monitor.Current.At;
+        for (var quiet = TimeSpan.Zero; quiet < Interval * 3;)
+        {
+            await Task.Delay(Interval, Ct);
+            if (monitor.Current.At == at) quiet += Interval;
+            else { at = monitor.Current.At; quiet = TimeSpan.Zero; }
+        }
         await _entities.SendAsync(q, "1");
         await Task.Delay(Interval * 4, Ct);
 

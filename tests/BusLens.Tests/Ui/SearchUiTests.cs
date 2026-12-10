@@ -121,6 +121,8 @@ public sealed class SearchTimingTests(ExplorerAppFixture app, PlaywrightFixture 
         await _page.GetByTestId("search-hit").First.WaitForAsync(new() { Timeout = 15_000 });
         timer.Stop();
 
-        Assert.True(timer.ElapsedMilliseconds < 600, $"first hit took {timer.ElapsedMilliseconds} ms");
+        // 600 ms on a developer machine; shared CI runners are several times slower and noisier.
+        var budget = Environment.GetEnvironmentVariable("CI") == "true" ? 2000 : 600;
+        Assert.True(timer.ElapsedMilliseconds < budget, $"first hit took {timer.ElapsedMilliseconds} ms (budget {budget} ms)");
     }
 }

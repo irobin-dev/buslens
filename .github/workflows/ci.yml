@@ -42,6 +42,11 @@ jobs:
       - name: Restore
         run: dotnet restore BusLens.slnx
 
+      # The test AppHost needs the Aspire CLI bundle. Left to the build, two projects set it up at once and race on
+      # the same package file (ASPIRE009), so install it once up front.
+      - name: Set up the Aspire CLI bundle
+        run: dnx --yes aspire.cli@17.0.1 -- setup --install-path "$HOME/.aspire"
+
       - name: Build
         run: dotnet build BusLens.slnx -c Release --no-restore
 
