@@ -23,7 +23,9 @@ none of them for BusLens.
 
 **See it working:** [buslens-samples](https://github.com/irobin-dev/buslens-samples) is a complete Aspire app
 (MassTransit v8 and v9, the plain Azure SDK, RabbitMQ) that sends real traffic through the emulator and runs BusLens
-from its image.
+from its image. New to queues, topics and subscriptions? Its
+[animated walkthrough](https://irobin-dev.github.io/buslens-samples/) shows one order travelling through the system,
+retries and error queues included, and which BusLens screen to watch for each step.
 
 ## Quick start
 

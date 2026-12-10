@@ -175,3 +175,5 @@ If you start the emulator yourself (for example with [compose](../samples/compos
 - [buslens-samples](https://github.com/irobin-dev/buslens-samples): a complete working app with all of the above, and
   [its findings](https://github.com/irobin-dev/buslens-samples/blob/main/docs/FINDINGS.md) on running MassTransit on the
   emulator.
+- [Animated walkthrough](https://irobin-dev.github.io/buslens-samples/) of that app: queues, topics, subscriptions,
+  retries and `_error` queues, step by step.
