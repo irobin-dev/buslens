@@ -1,7 +1,7 @@
 # BusLens
 
 [![CI](https://github.com/irobin-dev/buslens/actions/workflows/ci.yml/badge.svg)](https://github.com/irobin-dev/buslens/actions/workflows/ci.yml)
-[![NuGet](https://img.shields.io/nuget/v/BusLens.Hosting.svg)](https://www.nuget.org/packages/BusLens.Hosting)
+[![Image](https://img.shields.io/badge/image-ghcr.io%2Firobin--dev%2Fbuslens-2496ED?logo=docker&logoColor=white)](https://github.com/irobin-dev/buslens/pkgs/container/buslens)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **A fast, local browser for the Azure Service Bus emulator.**
@@ -13,70 +13,82 @@ BusLens works with any app that talks to the emulator: MassTransit of any versio
 `Azure.Messaging.ServiceBus` SDK. Messages it doesn't recognise are shown as plain messages, and nothing is
 MassTransit-only except the extra envelope and fault views.
 
-- **Aspire:** one NuGet package and two lines in your AppHost.
-- **Anything else:** one container image, on Docker Desktop or Podman.
+- **One container image:** `ghcr.io/irobin-dev/buslens:1.0.0`, for Intel and ARM, on Docker or Podman. That's all
+  you need, for any app in any language.
+- **Aspire too:** run the same image from your AppHost, or use the optional `BusLens.Hosting` package to do it in one line.
 - **Local only:** it refuses to connect to anything but the emulator.
+
+**See it working:** [buslens-samples](https://github.com/irobin-dev/buslens-samples) is a complete Aspire app
+(MassTransit v8 and v9, the plain Azure SDK, RabbitMQ) that sends real traffic through the emulator and runs BusLens
+from its image.
 
 ## Quick start
 
-### Aspire (.NET 10, Aspire 17)
+BusLens is a container image. Run it with Docker or Podman next to the
+[Service Bus emulator](https://learn.microsoft.com/azure/service-bus-messaging/test-locally-with-service-bus-emulator).
+The full reference (every setting, networks, compose, Aspire, troubleshooting) is
+**[docs/container-image.md](docs/container-image.md)**.
 
-```bash
-dotnet add package BusLens.Hosting
-```
+### Docker
 
-```csharp
-// AppHost Program.cs
-var sb = builder.AddAzureServiceBus("messaging").RunAsEmulator();
-
-builder.AddBusLens("buslens", sb);
-```
-
-Run the AppHost and open <http://localhost:5180>, or click **BusLens** in the Aspire dashboard. BusLens runs from the
-`ghcr.io/irobin-dev/buslens` image with the same version as the package, waits for the emulator, and gets its connection
-strings from Aspire. Pass `port: null` for a random host port. `AddBusLens` throws unless the Service Bus resource
-runs as the emulator.
-
-More options (running from source, choosing a port or image tag): [docs/install.md](docs/install.md).
-
-### Docker or Podman
-
-Start the [Service Bus emulator](https://learn.microsoft.com/azure/service-bus-messaging/test-locally-with-service-bus-emulator)
-however you like. The emulator usually publishes AMQP on `5672` and its management endpoint on `5300`. Then:
+With the emulator's AMQP port published on `5672` and its management port on `5300`:
 
 ```bash
 docker run --rm -p 127.0.0.1:5180:8080 \
   -e "ConnectionStrings__messaging=Endpoint=sb://host.docker.internal:5672;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;" \
   -e "ConnectionStrings__management=Endpoint=sb://host.docker.internal:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;" \
-  ghcr.io/irobin-dev/buslens
+  ghcr.io/irobin-dev/buslens:1.0.0
 ```
 
 Open <http://localhost:5180>.
 
-| Runtime | Host name for the emulator |
-| --- | --- |
-| Docker Desktop (macOS, Windows) | `host.docker.internal` |
-| Podman | `host.containers.internal` (use `podman run`) |
-| Docker Engine on Linux | `host.docker.internal`, after adding `--add-host=host.docker.internal:host-gateway` |
+### Podman
 
-If the emulator runs on the same container network, use its container name instead. Podman specifics:
-[docs/podman.md](docs/podman.md).
+The same image; Podman calls your machine `host.containers.internal`:
 
-| Variable | Value |
-| --- | --- |
-| `ConnectionStrings__messaging` | Emulator connection string for the AMQP port |
-| `ConnectionStrings__management` | Emulator connection string for the management port (`5300` inside the emulator container) |
+```bash
+podman run --rm -p 127.0.0.1:5180:8080 \
+  -e "ConnectionStrings__messaging=Endpoint=sb://host.containers.internal:5672;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;" \
+  -e "ConnectionStrings__management=Endpoint=sb://host.containers.internal:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;" \
+  ghcr.io/irobin-dev/buslens:1.0.0
+```
 
-Both must contain `UseDevelopmentEmulator=true`. The image listens on port `8080` and runs on `linux/amd64` and
-`linux/arm64`.
+Podman details, including the emulator on Apple silicon: [docs/podman.md](docs/podman.md).
 
-### Compose
+### No emulator yet? Compose starts both
 
-[samples/compose/compose.yaml](samples/compose/compose.yaml) starts the emulator and BusLens together:
+[samples/compose/compose.yaml](samples/compose/compose.yaml) runs the emulator, its SQL Server and BusLens:
 
 ```bash
 docker compose -f samples/compose/compose.yaml up     # or: podman compose -f samples/compose/compose.yaml up
 ```
+
+### Aspire
+
+Run the image from your AppHost with `AddContainer`. Aspire passes the emulator's addresses and starts BusLens once the
+emulator is ready; the dozen lines are in
+[docs/container-image.md](docs/container-image.md#aspire-with-the-image-only), and
+[buslens-samples](https://github.com/irobin-dev/buslens-samples) uses exactly them.
+
+Or let the optional `BusLens.Hosting` package write those lines for you:
+
+```csharp
+var sb = builder.AddAzureServiceBus("messaging").RunAsEmulator();
+builder.AddBusLens("buslens", sb);   // runs ghcr.io/irobin-dev/buslens, same version as the package
+```
+
+The package is attached to each [GitHub release](https://github.com/irobin-dev/buslens/releases); see
+[docs/install.md](docs/install.md#aspire-nuget) for options.
+
+### The two settings
+
+| Variable | Points at |
+| --- | --- |
+| `ConnectionStrings__messaging` | the emulator's AMQP endpoint (`5672` inside its container) |
+| `ConnectionStrings__management` | the emulator's management endpoint (`5300` inside its container) |
+
+Both must contain `UseDevelopmentEmulator=true`. Inside the container BusLens listens on `8080`; always publish it on
+`127.0.0.1`.
 
 ## Features
 
@@ -155,9 +167,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Requirements
 
-- **NuGet package:** .NET 10 SDK and Aspire 17 (`Aspire.Hosting.Azure.ServiceBus` 17.x), plus a container runtime
-  for the emulator.
-- **Container image:** any recent Docker Desktop, Docker Engine or Podman.
+- **Container image:** any recent Docker Desktop, Docker Engine or Podman. Nothing else.
+- **Aspire:** an Aspire 17 AppHost on .NET 10, with or without the optional `BusLens.Hosting` package.
 - The Azure Service Bus emulator. BusLens is tested with `mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1`.
 
 ## Contributing

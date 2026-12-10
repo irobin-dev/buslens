@@ -23,7 +23,7 @@ Their dead-letter queues aren't browsable from BusLens either.
 ## Counts
 
 - **Counted by peeking.** The emulator's runtime counts (active, dead-letter) are always 0, so BusLens counts by peeking
-  sequence numbers. It peeks only what can have changed (see [architecture](architecture.md#counting)). Topics have no
+  sequence numbers. It peeks only what can have changed (see [architecture](architecture.md#busmonitor-and-subqueuetracker-counting)). Topics have no
   count of their own.
 - **Capped at 5,000 per queue** (`CountCap`), shown as `5,000+`. Above the cap BusLens stops checking for removals in
   the middle of the queue. A count also shows `+` while it is still being read, for example right after start-up with a

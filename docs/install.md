@@ -1,12 +1,15 @@
 # Installing BusLens
 
-BusLens is a local web UI for the Azure Service Bus **emulator**. There are three ways to run it:
+BusLens is a local web UI for the Azure Service Bus **emulator**, shipped as one container image,
+`ghcr.io/irobin-dev/buslens`. Every way to run it starts that image:
 
 | You have | Use | Opens on |
 | --- | --- | --- |
-| An Aspire AppHost | the [`BusLens.Hosting`](#aspire-nuget) NuGet package | <http://localhost:5180> |
-| An emulator you started yourself | the [container image](#docker-run) | the port you publish |
+| An emulator you started yourself | the [container image](container-image.md) with Docker or Podman | the port you publish |
 | Nothing yet | the [Compose sample](#docker-compose) (emulator + SQL + BusLens) | <http://localhost:5180> |
+| An Aspire AppHost | the image through [`AddContainer`](container-image.md#aspire-with-the-image-only), or the [`BusLens.Hosting`](#aspire-nuget) package that does it in one line | <http://localhost:5180> |
+
+The complete image reference is [container-image.md](container-image.md).
 
 All of them work with Docker Desktop and with Podman (see [podman.md](podman.md)), on linux/amd64 and linux/arm64
 (Apple silicon included).
@@ -17,9 +20,16 @@ All of them work with Docker Desktop and with Podman (see [podman.md](podman.md)
 
 ## Aspire (NuGet)
 
+The package is optional: it writes the `AddContainer` lines from
+[container-image.md](container-image.md#aspire-with-the-image-only) for you.
+
 ```bash
 dotnet add package BusLens.Hosting
 ```
+
+Until the package is on NuGet.org, download `BusLens.Hosting.<version>.nupkg` from the
+[GitHub release](https://github.com/irobin-dev/buslens/releases) into a folder and add it as a source:
+`dotnet nuget add source ./packages --name buslens-local`.
 
 In your AppHost:
 
