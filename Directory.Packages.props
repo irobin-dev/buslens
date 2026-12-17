@@ -5,9 +5,9 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.Azure.ServiceBus" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Azure.ServiceBus" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.2" />
     <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.21.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.1.0" />
